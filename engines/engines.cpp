@@ -3,16 +3,20 @@
 #include "neural_based/baldwinian.cpp"
 #include "neural_based/lamarckian.cpp"
 #include "brainfuck_based/brainfuck.cpp"
+#ifdef __x86_64__   // JitFuck and Skipfuck emit x86-64 machine code
 #include "brainfuck_based/assembler.cpp"
 #include "brainfuck_based/skipfuck.cpp"
+#endif
 
 const char * engine_names[] {
     "Network",
     "Brainfuck",
-    "JitFuck",
     "Baldwinian",
     "Lamarckian",
+#ifdef __x86_64__
+    "JitFuck",
     "Skipfuck",
+#endif
 };
 
 // One constructor per engine, in the same order as engine_names[] -- the
@@ -21,10 +25,12 @@ const char * engine_names[] {
 static Engine * (*raw_factories[])() {
     [] () -> Engine * { return new Network(); },
     [] () -> Engine * { return new Brainfuck(); },
-    [] () -> Engine * { return new JitFuck(); },
     [] () -> Engine * { return new Baldwinian(); },
     [] () -> Engine * { return new Lamarckian(); },
+#ifdef __x86_64__
+    [] () -> Engine * { return new JitFuck(); },
     [] () -> Engine * { return new Skipfuck(); },
+#endif
 };
 
 int num_engines = sizeof(raw_factories) / sizeof(raw_factories[0]);

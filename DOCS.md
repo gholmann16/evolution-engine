@@ -137,7 +137,7 @@ Using these options, the first generation is built using `ancestor_prog()` as we
 ## Engines
 
 An engine defines what a genome *is* (its representation) and how it's
-executed.
+executed. `JitFuck` and `Skipfuck` emit x86-64 machine code, so they're left out of builds on other architectures.
 
 ### `Brainfuck` => classic interpreter
 

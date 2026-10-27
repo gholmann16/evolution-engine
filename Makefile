@@ -1,6 +1,12 @@
 CFLAGS := -Wall -c -O3 -g -Wno-deprecated-declarations -std=c++20 -march=native -flto -ftls-model=initial-exec -I. -pthread
 LDLIBS := -flto -g -pthread
 
+# make DEBUG=1 for sanitizers; make clean when switching
+ifdef DEBUG
+CFLAGS := -Wall -c -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wno-deprecated-declarations -std=c++20 -ftls-model=initial-exec -I. -pthread
+LDLIBS := -g -pthread -fsanitize=address,undefined
+endif
+
 monolith.out: cli.o runner.o engines.o tests.o evolvers.o
 	g++ $(LDLIBS) cli.o runner.o engines.o tests.o evolvers.o -o monolith.out
 
