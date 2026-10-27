@@ -306,7 +306,8 @@ class Brain : public Engine {
             child_ref.reserve(parent_ref.size() + parent_ref.size() / 8);   // avoid regrowth on append
 
             float diff = randomness / 1000.0f;
-            int changes = rng_below((uint32_t)std::pow(count, 0.9 - diff) + 1);
+            // below count, or the add branch's i-- re-rolls forever
+            int changes = std::min<int>(rng_below((uint32_t)std::pow(count, 0.9 - diff) + 1), (int)count - 1);
             for (size_t i = 0; i < count; i++) {
                 int chance = (int)rng_below((uint32_t)count);
                 struct Synapse addition;
