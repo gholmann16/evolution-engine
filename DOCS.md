@@ -166,6 +166,13 @@ Genome: a flat array of `Synapse { unsigned short input, output; float multiplie
 
 Hall of famers are frozen: they run with learning off and ignore `reward()`, like inference. Tracing is folded into `Brain::fire()`'s propagation pass behind a `learning` flag, so `Network`'s results are unchanged.
 
+### `Guided` / `Jev` => mutation steered by a replay
+
+`Network` (no learning) whose mutation leans on what `reward()` *would* do. Each generation, up to 100 elites are replayed once with frozen weights, recording each synapse's credit (its trace times how each game went against the running baseline) and how often each neuron fired. From that, every neuron gets odds of starting a new connection (how involved it was), every neuron odds of receiving one (how much the reward signal wanted it driven harder or softer, which sets the sign), and every synapse odds of being deleted (rarely firing, or pushed weaker by credit). Involvement and demand only count synapses that can reach output bytes the test reads (`Test::output_bytes()`), and 10% of every draw is spread evenly, so nothing is ever impossible. For that elite's children, 25% of adds and 25% of deletes are drawn from these odds instead of at random; the rest of the mutation is the usual random kind, and selection decides what survives.
+
+- **`Guided`**: draws straight from the odds.
+- **`Jev`**: samples up to 255 candidate connections per elite from the same odds and has TypeSafe's Jev weigh them, asking about every elite once per generation through `curl`, batched into as few requests as fit. The key comes from `TYPESAFE_API_KEY` in the environment or a gitignored `.env`; requests and replies land in `jev_request.json` and `jev_response.json`. A failed call stops the run.
+
 ## Evolvers
 
 An evolver decides, each generation, how many  and which of the sorted-by-score population survive as an unmodified "elite," and how the rest are regenerated. All three build on the shared thread logic in [`evolvers/standard.hpp`](evolvers/standard.hpp). Some tests cache a per-generation "answer" the first call, and so we score one genome before launching all 8 workers. Each worker gets its own cloned `Engine` instance via `thread_local` state, and writes only to its own slice of `State::children`, no locking needed thanks to 0 overlap.

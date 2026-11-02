@@ -65,6 +65,7 @@ class Brain : public Engine {
     private:
         int capacity;
 
+    protected:
         // xorshift64: ~3.4x faster evolve than glibc rand() (which also takes
         // a lock). Reseeded from the rand() stream at the top of evolve(), so
         // srand(seed + runs) fully determines every child -- your seeds
@@ -83,6 +84,7 @@ class Brain : public Engine {
             rng_state = ((((uint64_t)rand()) << 32) ^ (uint64_t)rand()) | 1;
         }
 
+    private:
         // scratch for equal(); reused across calls so no allocation in steady state
         std::vector<uint32_t> eq_keys;
         std::vector<uint32_t> eq_cnt;
@@ -95,6 +97,10 @@ class Brain : public Engine {
 
     protected:
         bool learning = false;   // set by learning engines (Baldwinian/Lamarckian), off for frozen hall of famers
+        bool recording = false;  // Guided's replays: traces like learning, but reward() only sums into credit
+        std::vector<float> credit;     // per loaded synapse, what reward() would have pushed it by over the replay
+        std::vector<unsigned> fired;   // per neuron, rounds it fired over the replay
+        bool tracing() const { return learning || recording; }
         bool last_fired[SIZE];
         int traced_rounds = 0;   // rounds whose traces are waiting on reward()
         float baseline = -1;     // running expected cost for this load, -1 until the first reward()
@@ -130,7 +136,7 @@ class Brain : public Engine {
 
         // Same +1 / -0.5 per round fire() would have added, applied in one walk
         void fold_input_traces(const bool to_fire[SIZE]) {
-            if (!learning || input_rounds == 0)
+            if (!tracing() || input_rounds == 0)
                 return;
             for (int i = INPUT_START; i < HIDDEN_START; i++)
                 if (to_fire[i])
@@ -149,7 +155,10 @@ class Brain : public Engine {
                     for (int n = HIDDEN_START; n < SIZE; n++)
                         neuron[n] += input_charge[n];
                     fires += input_fires;
-                    if (learning && inputs_primed) {
+                    if (recording)
+                        for (int n = INPUT_START; n < HIDDEN_START; n++)
+                            fired[n] += to_fire[n];
+                    if (tracing() && inputs_primed) {
                         for (int n = HIDDEN_START; n < SIZE; n++)
                             target_fired[n] += to_fire[n];
                         input_rounds++;
@@ -158,7 +167,7 @@ class Brain : public Engine {
                     i = HIDDEN_START - 1;
                     continue;
                 }
-                const bool learn = learning && last_fired[i];
+                const bool learn = tracing() && last_fired[i];
                 if (to_fire[i] || learn) {
                     const int h = head[i], t = tail[i];
                     for (int synapse = h; synapse < t; synapse++) {
@@ -170,10 +179,12 @@ class Brain : public Engine {
                     if (to_fire[i]) {
                         neuron[i] = THRESHOLD - 1.0f;
                         fires += t - h;
+                        if (recording)
+                            fired[i]++;
                     }
                 }
             }
-            if (learning) {
+            if (tracing()) {
                 memcpy(last_fired, to_fire, sizeof(last_fired));
                 traced_rounds++;
             }
@@ -274,12 +285,16 @@ class Brain : public Engine {
             }
             traced_rounds = 0;
             baseline = -1;
+            if (recording) {
+                learning = false;   // frozen replay: no weight changes, no Lamarckian write-back
+                credit.resize(count);
+            }
         }
 
         // Reward-modulated update: better than this load's running expected cost strengthens synapses with a positive trace
         // and weakens negative ones, worse does the opposite. Only touches real synapses (head[SIZE] == exact count after load)
         void reward(float cost) override {
-            if (!learning || traced_rounds == 0)
+            if (!tracing() || traced_rounds == 0)
                 return;
             // Normalized so every test's cost scale gives an advantage in [-1, 1]; the first reward only sets the baseline
             float advantage = baseline < 0 ? 0 : std::clamp((baseline - cost) / std::max(baseline, 1e-3f), -1.0f, 1.0f);
@@ -287,9 +302,13 @@ class Brain : public Engine {
             const float step = LEARN_RATE * advantage / traced_rounds;   // trace / traced_rounds is in [-0.5, 1]
             const int n = head[SIZE];
             for (int i = 0; i < n; i++) {
-                // Multiplicative keeps the sign. Below PRUNE_BELOW it snaps to 0 and stays dead instead of decaying into slow denormals
-                float w = synapses[i].weight * (1 + step * synapses[i].trace);
-                synapses[i].weight = std::fabs(w) < PRUNE_BELOW ? 0 : std::clamp(w, -MAX_WEIGHT, MAX_WEIGHT);
+                if (recording)
+                    credit[i] += step * synapses[i].trace;
+                else {
+                    // Multiplicative keeps the sign. Below PRUNE_BELOW it snaps to 0 and stays dead instead of decaying into slow denormals
+                    float w = synapses[i].weight * (1 + step * synapses[i].trace);
+                    synapses[i].weight = std::fabs(w) < PRUNE_BELOW ? 0 : std::clamp(w, -MAX_WEIGHT, MAX_WEIGHT);
+                }
                 synapses[i].trace = 0;
             }
             traced_rounds = 0;

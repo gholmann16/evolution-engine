@@ -8,6 +8,7 @@
 
 namespace Standard {
     void evolve(int mod) {
+        State::engine->guide(State::children, mod);
         // Keep the winner around so you never regress (agamogenesis) and reset
         for (size_t creature = mod; creature < State::total_creatures; creature++)
             State::engine->evolve(State::children[creature % mod].code, State::children[creature].code, clamped_sub(State::def_rand, State::repetitions));

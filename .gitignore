@@ -13,3 +13,6 @@ data.txt
 fit.log
 graph.txt
 brain_to_graphiz
+.env
+jev_request.json
+jev_response.json

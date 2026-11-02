@@ -18,6 +18,8 @@ class Add : public Test {
         }
 
     public:
+        int output_bytes() const override { return 1; }
+
         size_t score(const void * code) const override {
             if (current_generation != State::runs)
             prepare_answer();

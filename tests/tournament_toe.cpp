@@ -5,6 +5,8 @@
 // toward a genuinely perfect program. total_famers=100 -> 200 + 1329 = 1529 games.
 class Tournament_Toe : public Test {
     public:
+        int output_bytes() const override { return 1; }
+
         size_t score(const void * code) const override {
             int hof = hof_cost(code);
 

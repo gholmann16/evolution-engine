@@ -33,6 +33,8 @@ class Output : public Test {
         }
 
     public:
+        int output_bytes() const override { return 12; }   // "Hello World" and its terminator
+
         // Input is random noise, regenerated every generation, in
         // OUTPUT_TRIALS different trials -- a program that hardcodes "Hello
         // World" off whatever garbage it happens to read (or just never

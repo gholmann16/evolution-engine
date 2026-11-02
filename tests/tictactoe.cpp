@@ -2,6 +2,8 @@
 
 class TicTacToe : public Test {
     public:
+        int output_bytes() const override { return 1; }
+
         size_t score(const void * code) const override {
             alignas(256) char output[256] = {0};
             alignas(256) char board[256] = "         ";

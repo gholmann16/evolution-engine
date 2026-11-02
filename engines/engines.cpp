@@ -2,6 +2,8 @@
 #include "neural_based/network.cpp"
 #include "neural_based/baldwinian.cpp"
 #include "neural_based/lamarckian.cpp"
+#include "neural_based/guided.cpp"
+#include "neural_based/jev.cpp"
 #include "brainfuck_based/brainfuck.cpp"
 #ifdef __x86_64__   // JitFuck and Skipfuck emit x86-64 machine code
 #include "brainfuck_based/assembler.cpp"
@@ -13,6 +15,8 @@ const char * engine_names[] {
     "Brainfuck",
     "Baldwinian",
     "Lamarckian",
+    "Guided",
+    "Jev",
 #ifdef __x86_64__
     "JitFuck",
     "Skipfuck",
@@ -27,6 +31,8 @@ static Engine * (*raw_factories[])() {
     [] () -> Engine * { return new Brainfuck(); },
     [] () -> Engine * { return new Baldwinian(); },
     [] () -> Engine * { return new Lamarckian(); },
+    [] () -> Engine * { return new Guided(); },
+    [] () -> Engine * { return new Jev(); },
 #ifdef __x86_64__
     [] () -> Engine * { return new JitFuck(); },
     [] () -> Engine * { return new Skipfuck(); },

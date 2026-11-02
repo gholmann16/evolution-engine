@@ -46,7 +46,10 @@ public:
     virtual void copy_into(const void * parent, void * child) = 0;
     // Cost (lower is better) of the run()s since the last call. Learning engines adjust weights from it, others ignore it
     virtual void reward(float cost) {}
+    // Once per generation before evolve(), with the elites whose children evolve() makes
+    virtual void guide(const Program * elites, size_t count) {}
 };
+
 
 extern const char * engine_names[];
 extern int num_engines;
@@ -91,6 +94,8 @@ public:
     virtual size_t score(const void * code) const = 0;
     // explains more in depth how a given genome did, e.g. how many times did it do a perfect job
     virtual std::string display(const void * code) const { return ""; }
+    // How many leading output bytes score() reads, so engines can tell which outputs matter
+    virtual int output_bytes() const { return 256; }
 };
 
 extern Test * tests[];

@@ -62,6 +62,8 @@ class Crc8 : public Test {
             current_generation = -1;
         }
 
+        int output_bytes() const override { return 1; }
+
         size_t score(const void * code) const override {
             if (current_generation != State::runs)
                 prepare_answer();

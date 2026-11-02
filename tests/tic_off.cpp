@@ -3,6 +3,8 @@
 // 1 v 1 tic tac toe, self-play against the hall of fame
 class Tic_Off : public Test {
     public:
+        int output_bytes() const override { return 1; }
+
         size_t score(const void * code) const override {
             return 50 * hof_cost(code) + State::engine->size(code);
         }
