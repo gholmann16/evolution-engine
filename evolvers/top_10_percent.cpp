@@ -5,7 +5,7 @@ class Top_10_Percent : public Evolver {
         }
 
         void score_all() const {
-            Standard::score_all(State::total_creatures / 10);
+            Standard::score_all(State::total_creatures / 10, State::total_creatures);
         }
 
         void sort() const {

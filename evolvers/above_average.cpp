@@ -16,7 +16,7 @@ class Above_Average : public Evolver {
         }
 
         void score_all() const {
-            Standard::score_all(elite_cutoff());
+            Standard::score_all(elite_cutoff(), State::total_creatures);
         }
 
         void sort() const {

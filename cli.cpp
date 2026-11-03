@@ -110,6 +110,9 @@ int main(int argc, char * argv[]) {
             case hash("-x"): case hash("--executions"):
                 sscanf(argv[++i], "%zu", &State::max_executions);
                 break;
+            case hash("-w"): case hash("--workers"):
+                sscanf(argv[++i], "%zu", &State::worker_threads);
+                break;
             default:
                 printf("%s not a valid argument, maybe you forgot to preface it?\n", argv[i]);
                 break;

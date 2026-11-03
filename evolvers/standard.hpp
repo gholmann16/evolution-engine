@@ -23,7 +23,6 @@ namespace Standard {
     // on. Each worker gets its own clone_engine() of the current engine/comp
     // (load() mutates per-instance buffers -- CSR arrays, JIT'd machine code
     // -- that can't be shared across threads) via thread_local State::engine/comp.
-    constexpr int WORKER_THREADS = 8;
 
     class ScorePool {
         private:
@@ -44,8 +43,8 @@ namespace Standard {
             int cloned_comp_factory_id = -1;
             bool have_comp_clones = false;
 
-            size_t range_begin[WORKER_THREADS] = {0};
-            size_t range_end[WORKER_THREADS] = {0};
+            size_t * range_begin;
+            size_t * range_end;
             uint64_t generation = 0;
             int pending = 0;
             bool shutting_down = false;
@@ -65,8 +64,7 @@ namespace Standard {
 
                     State::engine = my_engine;
                     State::comp = my_comp;
-                    for (size_t i = b; i < e; i++)
-                        State::children[i].score = State::test->score(State::children[i].code);
+                    State::test->score_batch(State::children + b, e - b);
 
                     lock.lock();
                     if (--pending == 0)
@@ -76,9 +74,11 @@ namespace Standard {
 
         public:
             ScorePool() {
-                engine_clones.resize(WORKER_THREADS, nullptr);
-                comp_clones.resize(WORKER_THREADS, nullptr);
-                for (int i = 0; i < WORKER_THREADS; i++)
+                range_begin = (size_t *)calloc(State::worker_threads, sizeof(size_t));
+                range_end = (size_t *)calloc(State::worker_threads, sizeof(size_t));
+                engine_clones.resize(State::worker_threads, nullptr);
+                comp_clones.resize(State::worker_threads, nullptr);
+                for (int i = 0; i < State::worker_threads; i++)
                     workers.emplace_back([this, i] { worker_loop(i); });
             }
 
@@ -106,7 +106,7 @@ namespace Standard {
                 Engine * real_comp = State::comp;
                 if (cloned_engine_factory_id != real_engine->factory_id) {
                     for (auto * e : engine_clones) delete e;
-                    for (int i = 0; i < WORKER_THREADS; i++)
+                    for (int i = 0; i < State::worker_threads; i++)
                         engine_clones[i] = clone_engine(real_engine);
                     cloned_engine_factory_id = real_engine->factory_id;
                 }
@@ -114,30 +114,30 @@ namespace Standard {
                 int real_comp_factory_id = want_comp_clones ? real_comp->factory_id : -1;
                 if (have_comp_clones != want_comp_clones || cloned_comp_factory_id != real_comp_factory_id) {
                     for (auto * e : comp_clones) delete e;
-                    for (int i = 0; i < WORKER_THREADS; i++)
+                    for (int i = 0; i < State::worker_threads; i++)
                         comp_clones[i] = want_comp_clones ? clone_engine(real_comp) : nullptr;
                     cloned_comp_factory_id = real_comp_factory_id;
                     have_comp_clones = want_comp_clones;
                 }
 
                 size_t span = total - begin;
-                size_t chunk = (span + WORKER_THREADS - 1) / WORKER_THREADS;
-                for (int i = 0; i < WORKER_THREADS; i++) {
+                size_t chunk = (span + State::worker_threads - 1) / State::worker_threads;
+                for (int i = 0; i < State::worker_threads; i++) {
                     range_begin[i] = begin + std::min(span, (size_t)i * chunk);
                     range_end[i] = begin + std::min(span, (size_t)(i + 1) * chunk);
                 }
 
-                pending = WORKER_THREADS;
+                pending = State::worker_threads;
                 generation++;
                 cv_go.notify_all();
                 cv_done.wait(lock, [&] { return pending == 0; });
             }
     };
 
-    inline ScorePool score_pool;
+    void score_all(size_t mod, size_t amount) {
+        static ScorePool score_pool;
 
-    void score_all(int mod) {
-        if ((size_t)mod >= State::total_creatures)
+        if (mod >= amount)
             return;
 
         // Serial warm-up: some tests (Add, Crc8) cache a per-generation
@@ -152,10 +152,10 @@ namespace Standard {
         if (State::verbose)
             printf("%zu\t", State::children[mod].score);
 
-        score_pool.run(mod + 1, State::total_creatures);
+        score_pool.run(mod + 1, amount);
 
         if (State::verbose)
-            for (size_t i = mod + 1; i < State::total_creatures; i++)
+            for (size_t i = mod + 1; i < amount; i++)
                 printf("%zu\t", State::children[i].score);
     }
 }
@@ -166,7 +166,5 @@ namespace Standard {
 // reason: forces Add/Crc8's per-generation cached-answer rebuild to happen
 // once before worker threads could race rebuilding it concurrently.
 void parallel_score(size_t begin, size_t total) {
-    if (begin >= total) return;
-    State::children[begin].score = State::test->score(State::children[begin].code);
-    Standard::score_pool.run(begin + 1, total);
+    Standard::score_all(begin, total);
 }

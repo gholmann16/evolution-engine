@@ -14,7 +14,7 @@ class Squarelite : public Evolver {
         }
 
         void score_all() const {
-            Standard::score_all(square);
+            Standard::score_all(square, State::total_creatures);
         }
 
         void sort() const {

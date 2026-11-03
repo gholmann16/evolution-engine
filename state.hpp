@@ -153,4 +153,5 @@ namespace State {
     inline size_t runs = 0;
 
     inline const char * output = "data.txt";
+inline size_t worker_threads = 8;
 }
