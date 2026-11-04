@@ -1,6 +1,6 @@
 ## Core architecture
 
-Everything lives behind three abstract interfaces and one global mutable state, all defined in [`state.hpp`](state.hpp) and shared by every module (CLI, GUI, every engine/evolver/test).
+Everything lives behind three abstract interfaces and one global mutable state, all defined in [`state.hpp`](state.hpp) and shared by every module (CLI, web UI, every engine/evolver/test).
 
 ## Contents
 
@@ -86,9 +86,9 @@ class Evolver {
 
 ### The generation loop — `runner()` (`runner.cpp`)
 
-`runner()` is the shared evolutionary loop the CLI calls directly and the
-GUI re-implements one generation at a time via a GTK idle callback (see
-[GUI](#gui-guiout)). Each generation we:
+`runner()` is the evolutionary loop the CLI calls directly. The web UI (`web.cpp`)
+runs the same steps on a background thread and reuses `cli_interpret()`, publishing a
+snapshot for the page after every generation. Each generation we:
 
 1. Reseed `rand()` from `State::seed + State::runs` (deterministic)
 2. `evolver->evolve()`, `evolver->score_all()`, `evolver->sort()`
@@ -164,7 +164,7 @@ Genome: a flat array of `Synapse { unsigned short input, output; float multiplie
 `Network` plus reward-modulated learning. During `run()`, each round, a synapse whose source fired last round adds +1 to its eligibility `trace` if its target fires this round, and -0.5 if not. Weights only change when a test calls `Engine::reward(cost)` after a trial or game (Output, Add and the tic-tac-toe tests do; Crc8 doesn't). The cost is compared against a running baseline of this load's earlier costs: doing better than expected scales positive-trace synapses up and negative ones down (up to 5%), doing worse does the opposite. Signs are kept, weights are clamped to ±4, and a weight that drops below 0.01 is set to 0 and stays dead for the rest of that load. Learned weights persist across every `run()` in one `score()` call, so a genome can improve over a test's trials.
 
 - **`Baldwinian`**: learning is thrown away at the next `load()`. Evolution selects for genomes that *learn* well.
-- **`Lamarckian`**: after every `reward()` the learned weights are written back into the genome (zeroed synapses pruned), so children inherit them. GUI runs don't call `reward()`, so they never change a genome.
+- **`Lamarckian`**: after every `reward()` the learned weights are written back into the genome (zeroed synapses pruned), so children inherit them. Playground runs in the web UI don't call `reward()`, so they never change a genome.
 
 Hall of famers are frozen: they run with learning off and ignore `reward()`, like inference. Tracing is folded into `Brain::fire()`'s propagation pass behind a `learning` flag, so `Network`'s results are unchanged.
 
@@ -177,7 +177,7 @@ Hall of famers are frozen: they run with learning off and ignore `reward()`, lik
 
 ### `NetworkGPU` => `Network` on the GPU (macOS)
 
-Same genome and results as `Network`, bit for bit, but batches run on the GPU through Metal (`metal.mm`, compiled at runtime in safe math mode), one threadgroup per run. Each target neuron pulls its incoming synapses in the order `Brain::fire()` pushes them, so every float sum rounds the same way. Single runs (GUI, `display()`) stay on the CPU. Only macOS builds it.
+Same genome and results as `Network`, bit for bit, but batches run on the GPU through Metal (`metal.mm`, compiled at runtime in safe math mode), one threadgroup per run. Each target neuron pulls its incoming synapses in the order `Brain::fire()` pushes them, so every float sum rounds the same way. Single runs (the web UI's playground, `display()`) stay on the CPU. Only macOS builds it.
 
 **Batched scoring.** Each scoring thread hands its whole slice of children to `Test::score_batch()`. For engines that batch (`Network` on the CPU, `NetworkGPU` on the GPU), Add, Output and Crc8 send every child's trials in one batch, and the tic-tac-toe tests advance every game a turn, and the exhaustive search a level, per batch. A network answers a board the same way every time, so each (genome, board) is run once per batch and reused: a hall of famer's opening move is computed once rather than once per child. Learning engines keep the one-at-a-time path.
 
@@ -225,8 +225,7 @@ Evolve a program that computes the 8-bit sum of two random input bytes,across 10
 
 ## Output files
 
-Both the CLI and the GUI write the same two artifacts (GUI writes only the
-first):
+The CLI writes two artifacts (the web UI keeps its history in memory and writes neither):
 
 ### `data.txt` => per-generation score distribution
 
@@ -240,7 +239,7 @@ generation. Each line has **30 whitespace-separated columns**:
    the population (100th percentile); column 30 is the *best* (0th
    percentile, i.e. the champion); column 16 is the median.
 
-Change the path with `-o/--output` on the CLI (GUI always uses `data.txt`).
+Change the path with `-o/--output`.
 
 ### `graph.txt` => current champion dump (CLI only)
 

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolution Engine</title>
+<style>
+  :root { --bg: #f6f6f4; --panel: #fff; --ink: #1d1d1f; --muted: #6e6e73; --line: #e2e2df; --accent: #2f6fde; --good: #1f9d55; --bad: #d14343; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161617; --panel: #1f1f21; --ink: #ececec; --muted: #9a9aa0; --line: #2f2f33; --accent: #6b9cff; --good: #44c07a; --bad: #ff6b6b; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; }
+  header h1 { font-size: 17px; margin: 0; }
+  #status { color: var(--muted); }
+  main { padding: 0 20px 20px; display: grid; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  #controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  select, input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; }
+  input[type=number] { width: 110px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  canvas { width: 100%; height: 280px; display: block; }
+  #legend { display: flex; gap: 16px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+  #legend span::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+  .split { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 14px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td:first-child, th:first-child { text-align: left; }
+  tbody tr { cursor: pointer; }
+  tbody tr.selected { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  #display { color: var(--muted); margin: 8px 0 0; min-height: 1.4em; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+  pre { margin: 0; max-height: 320px; overflow: auto; background: var(--bg); border-radius: 6px; padding: 10px; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+  #board { display: grid; grid-template-columns: repeat(3, 64px); gap: 6px; margin: 10px 0; }
+  #board button { width: 64px; height: 64px; font-size: 28px; padding: 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #playnote, #runout { color: var(--muted); margin-top: 6px; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header><h1>Evolution Engine</h1><div id="status">connecting…</div></header>
+<main>
+  <section class="panel" id="controls">
+    <label>Engine <select id="engine"></select></label>
+    <label>Evolver <select id="evolver"></select></label>
+    <label>Test <select id="test"></select></label>
+    <label>Children <input id="children" type="number" min="2" value="1000"></label>
+    <label>Hall of fame <input id="famers" type="number" min="0" value="50"></label>
+    <label>Randomness <input id="randomness" type="number" min="1" value="250"></label>
+    <label>Max runtime <input id="runtime" type="number" min="1" value="10000000"></label>
+    <label>Seed (0 = random) <input id="seed" type="number" min="0" value="0"></label>
+    <label>Generations (0 = no limit) <input id="generations" type="number" min="0" value="0"></label>
+    <button class="primary" id="start">Start</button>
+    <button id="stop">Stop</button>
+  </section>
+
+  <section class="panel">
+    <canvas id="chart"></canvas>
+    <div id="legend"><span style="--c: var(--good)">best</span><span style="--c: var(--bad)">median</span><span style="--c: #8888">10th–90th percentile</span></div>
+  </section>
+
+  <section class="split">
+    <div class="panel">
+      <h2>Top 10</h2>
+      <table><thead><tr><th>#</th><th>Score</th><th>Size</th></tr></thead><tbody id="top"></tbody></table>
+      <p id="display"></p>
+    </div>
+    <div class="panel">
+      <h2 id="detailtitle">Champion</h2>
+      <div id="play"></div>
+      <h2 style="margin-top: 14px">Genome</h2>
+      <pre id="dump">Start a run to see genomes here.</pre>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const neural = ["Network", "Baldwinian", "Lamarckian", "Guided", "Jev", "NetworkGPU"];
+const games = ["TicTacToe", "Tic_Off", "Tournament_Toe"];
+let options = null, rows = [], leaders = [], selected = 0, lastGeneration = -1, testName = "";
+
+async function api(path, params = {}) {
+  const q = new URLSearchParams(params).toString();
+  const r = await fetch(path + (q ? "?" + q : ""));
+  return r.json();
+}
+
+async function init() {
+  options = await api("/api/options");
+  for (const [id, list] of [["engine", options.engines], ["evolver", options.evolvers], ["test", options.tests]])
+    $(id).innerHTML = list.map((n, i) => `<option value="${i}">${n}</option>`).join("");
+  $("test").value = Math.max(0, options.tests.indexOf("Output"));
+  $("engine").onchange = () => { $("runtime").value = neural.includes(options.engines[$("engine").value]) ? 10000000 : 100000; };
+  $("start").onclick = start;
+  $("stop").onclick = () => api("/api/stop");
+  window.onresize = draw;
+  poll();
+}
+
+async function start() {
+  rows = []; leaders = []; selected = 0; lastGeneration = -1;
+  testName = "";
+  const params = {};
+  for (const id of ["engine", "evolver", "test", "children", "famers", "randomness", "runtime", "seed", "generations"]) params[id] = $(id).value;
+  const r = await api("/api/start", params);
+  if (r.error) alert(r.error);
+  draw();
+}
+
+async function poll() {
+  try {
+    const s = await api("/api/state", { since: rows.length ? rows[rows.length - 1][0] : 0 });
+    rows.push(...s.rows);
+    leaders = s.top;
+    $("status").textContent = `${s.message} · generation ${s.generation} · ${s.seconds.toFixed(2)} s/gen · seed ${s.seed}`;
+    $("display").textContent = s.display;
+    if (s.test && s.test !== testName) { testName = s.test; renderPlay(); }
+    if (s.generation !== lastGeneration) {
+      lastGeneration = s.generation;
+      renderTop();
+      draw();
+      if (selected === 0 && leaders.length) loadGenome();
+    }
+  } catch (e) {
+    $("status").textContent = "lost connection to web.out";
+  }
+  setTimeout(poll, 500);
+}
+
+function renderTop() {
+  $("top").innerHTML = leaders.map((t, i) => `<tr data-i="${i}" class="${i === selected ? "selected" : ""}"><td>${i + 1}</td><td>${t.score.toLocaleString()}</td><td>${t.size.toLocaleString()}</td></tr>`).join("");
+  for (const tr of $("top").children) tr.onclick = () => { selected = +tr.dataset.i; renderTop(); renderPlay(); loadGenome(); };
+}
+
+async function loadGenome() {
+  $("detailtitle").textContent = selected === 0 ? "Champion" : `#${selected + 1}`;
+  const g = await api("/api/genome", { i: selected });
+  $("dump").textContent = g.error || g.dump;
+}
+
+// Playground: a board against the genome for the tic-tac-toe tests, a hex input otherwise
+let board, machine, over;
+function renderPlay() {
+  if (games.includes(testName)) {
+    $("play").innerHTML = `<div class="row"><button id="g1">New game (you go first)</button><button id="g2">Genome goes first</button></div>
+      <div id="board">${[...Array(9)].map((_, i) => `<button data-c="${i}"></button>`).join("")}</div><div id="playnote">Pick who starts.</div>`;
+    $("g1").onclick = () => newGame("O");
+    $("g2").onclick = () => newGame("X");
+    for (const b of $("board").children) b.onclick = () => humanMove(+b.dataset.c);
+    board = Array(9).fill(" "); over = true; drawBoard();
+  } else {
+    $("play").innerHTML = `<div class="row"><input id="hex" placeholder="input bytes as hex, e.g. 0305" style="flex:1; min-width: 220px"><button id="run">Run</button></div><div id="runout"></div>`;
+    $("run").onclick = async () => {
+      const r = await api("/api/run", { i: selected, input: $("hex").value.replace(/[^0-9a-fA-F]/g, "") });
+      $("runout").textContent = r.error || `output ${r.output.match(/../g).join(" ")}\ntext   "${r.text}"\nfires  ${r.fires.toLocaleString()}${r.capped ? " (capped)" : ""}`;
+    };
+  }
+}
+
+const lines = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const winner = b => lines.find(l => b[l[0]] !== " " && b[l[0]] === b[l[1]] && b[l[1]] === b[l[2]]);
+function drawBoard() { [...$("board").children].forEach((b, i) => b.textContent = board[i]); }
+function finish(note) { over = true; $("playnote").textContent = note; drawBoard(); }
+function check() {
+  if (winner(board)) return finish((board[winner(board)[0]] === machine ? "The genome" : "You") + " won."), true;
+  if (!board.includes(" ")) return finish("Draw."), true;
+  return false;
+}
+async function newGame(mark) {
+  machine = mark; board = Array(9).fill(" "); over = false;
+  $("playnote").textContent = machine === "X" ? "Genome is X and moves first." : "You are X. Your move.";
+  drawBoard();
+  if (machine === "X") await machineMove();
+}
+async function humanMove(c) {
+  if (over || board[c] !== " ") return;
+  board[c] = machine === "X" ? "O" : "X";
+  drawBoard();
+  if (!check()) await machineMove();
+}
+async function machineMove() {
+  const r = await api("/api/play", { i: selected, board: board.map(c => c === " " ? "_" : c).join(""), mark: machine });
+  if (r.error) return finish(r.error);
+  if (r.capped) return finish("The genome hit the runtime cap and forfeits.");
+  if (r.move > 8 || board[r.move] !== " ") return finish(`The genome played ${r.move}, an illegal move, and forfeits.`);
+  board[r.move] = machine;
+  drawBoard();
+  if (!check()) $("playnote").textContent = `Genome played ${r.move}. Your move.`;
+}
+
+// Chart: rows are [generation, score at percentiles 100..0]; log scale since penalties dwarf real scores
+function draw() {
+  const c = $("chart"), dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement), muted = css.getPropertyValue("--muted"), line = css.getPropertyValue("--line");
+  g.font = "11px -apple-system, system-ui, sans-serif"; g.fillStyle = muted;
+  if (rows.length < 2) { g.fillText(rows.length ? "waiting for the next generation…" : "no data yet", 12, 20); return; }
+  const L = 64, R = 12, T = 10, B = 22;
+  const p90 = r => r[11], p50 = r => r[15], p10 = r => r[19], best = r => r[29];
+  const lg = v => Math.log10(v + 1);
+  let lo = Infinity, hi = -Infinity;
+  for (const r of rows) for (const v of [p90(r), p10(r), p50(r), best(r)]) { lo = Math.min(lo, lg(v)); hi = Math.max(hi, lg(v)); }
+  if (hi - lo < 0.05) { hi += 0.05; lo -= 0.05; }
+  const g0 = rows[0][0], g1 = rows[rows.length - 1][0];
+  const X = gen => L + (gen - g0) / Math.max(1, g1 - g0) * (W - L - R), Y = v => T + (hi - lg(v)) / (hi - lo) * (H - T - B);
+  g.strokeStyle = line; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const yv = lo + (hi - lo) * k / 4, y = T + (hi - yv) / (hi - lo) * (H - T - B);
+    g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+    const v = Math.max(0, Math.round(10 ** yv - 1));
+    g.fillText(v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : v, 6, y + 4);
+  }
+  g.fillText(`gen ${g0}`, L, H - 6); g.fillText(`gen ${g1}`, W - R - 50, H - 6);
+  g.fillStyle = "#8884"; g.beginPath();
+  rows.forEach((r, i) => i ? g.lineTo(X(r[0]), Y(p90(r))) : g.moveTo(X(r[0]), Y(p90(r))));
+  for (let i = rows.length - 1; i >= 0; i--) g.lineTo(X(rows[i][0]), Y(p10(rows[i])));
+  g.fill();
+  for (const [pick, color] of [[p50, css.getPropertyValue("--bad")], [best, css.getPropertyValue("--good")]]) {
+    g.strokeStyle = color; g.lineWidth = 2; g.beginPath();
+    rows.forEach((r, i) => i ? g.lineTo(X(r[0]), Y(pick(r))) : g.moveTo(X(r[0]), Y(pick(r))));
+    g.stroke();
+  }
+}
+
+init();
+</script>
+</body>
+</html>

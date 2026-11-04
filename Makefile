@@ -16,8 +16,8 @@ endif
 monolith.out: cli.o runner.o engines.o tests.o evolvers.o $(GPU)
 	g++ $(LDLIBS) cli.o runner.o engines.o tests.o evolvers.o $(GPU) -o monolith.out
 
-gui.out: gui.o engines.o tests.o evolvers.o $(GPU)
-	g++ $(LDLIBS) `pkg-config --libs gtk4 libadwaita-1` gui.o engines.o tests.o evolvers.o $(GPU) -o gui.out
+web.out: web.o runner.o engines.o tests.o evolvers.o $(GPU)
+	g++ $(LDLIBS) web.o runner.o engines.o tests.o evolvers.o $(GPU) -o web.out
 
 # Objects
 
@@ -39,9 +39,8 @@ runner.o: state.hpp runner.cpp
 metal.o: engines/neural_based/metal.mm engines/neural_based/metal.hpp
 	g++ $(CFLAGS) -fobjc-arc engines/neural_based/metal.mm
 
-gui.o: CFLAGS += `pkg-config --cflags gtk4 libadwaita-1`
-gui.o: state.hpp engines/neural_based/brain.hpp gui.cpp
-	g++ $(CFLAGS) gui.cpp
+web.o: state.hpp web.cpp
+	g++ $(CFLAGS) web.cpp
 
 clean:
 	rm *.o
