@@ -64,6 +64,28 @@ class Crc8 : public Test {
 
         int output_bytes() const override { return 1; }
 
+        void score_batch(Program * children, size_t n) const override {
+            if (!State::engine->batches())
+                return Test::score_batch(children, n);
+            if (current_generation != State::runs)
+                prepare_answer();
+            State::engine->batch_begin();
+            std::vector<BatchRun> runs(n * NUM_TRIES);
+            std::vector<char> out(n * NUM_TRIES * 256, 0);
+            for (size_t r = 0; r < runs.size(); r++)
+                runs[r] = {children[r / NUM_TRIES].code, inputs[r % NUM_TRIES], &out[r * 256], State::max_runtime, 0};
+            State::engine->run_batch(runs.data(), runs.size());
+            for (size_t c = 0; c < n; c++) {
+                size_t runtime = 0;
+                bool failed = false;
+                for (int t = 0; t < NUM_TRIES && !failed; t++) {
+                    runtime += runs[c * NUM_TRIES + t].fires;
+                    failed = runtime >= State::max_runtime || expect[t][0] != out[(c * NUM_TRIES + t) * 256];
+                }
+                children[c].score = failed ? State::max_runtime * 50 : runtime + State::engine->size(children[c].code) * 5;
+            }
+        }
+
         size_t score(const void * code) const override {
             if (current_generation != State::runs)
                 prepare_answer();

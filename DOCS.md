@@ -127,6 +127,8 @@ GUI re-implements one generation at a time via a GTK idle callback (see
 | `-s <N>` | `--seed <N>` | RNG seed. Random seed otherwise. |
 | `-o <path>` | `--output <path>` | Path for the score log (default `data.txt`). |
 | `-m <N>` | `--max-runtime <N>` | `Engine::run()` iteration cap (`State::max_runtime`, default 100000). |
+| `-x <N>` | `--executions <N>` | Stop after N generations. |
+| `-w <N>` | `--workers <N>` | Scoring threads (`State::worker_threads`, default 8). |
 
 Each flag that takes a value expects it as the *next* argv token (not in 
 `--flag=value` form). Unrecognized arguments print a warning and are
@@ -172,6 +174,12 @@ Hall of famers are frozen: they run with learning off and ignore `reward()`, lik
 
 - **`Guided`**: draws straight from the odds.
 - **`Jev`**: samples up to 255 candidate connections per elite from the same odds and has TypeSafe's Jev weigh them, asking about every elite once per generation through `curl`, batched into as few requests as fit. The key comes from `TYPESAFE_API_KEY` in the environment or a gitignored `.env`; requests and replies land in `jev_request.json` and `jev_response.json`. A failed call stops the run.
+
+### `NetworkGPU` => `Network` on the GPU (macOS)
+
+Same genome and results as `Network`, bit for bit, but batches run on the GPU through Metal (`metal.mm`, compiled at runtime in safe math mode), one threadgroup per run. Each target neuron pulls its incoming synapses in the order `Brain::fire()` pushes them, so every float sum rounds the same way. Single runs (GUI, `display()`) stay on the CPU. Only macOS builds it.
+
+**Batched scoring.** Each scoring thread hands its whole slice of children to `Test::score_batch()`. For engines that batch (`Network` on the CPU, `NetworkGPU` on the GPU), Add, Output and Crc8 send every child's trials in one batch, and the tic-tac-toe tests advance every game a turn, and the exhaustive search a level, per batch. A network answers a board the same way every time, so each (genome, board) is run once per batch and reused: a hall of famer's opening move is computed once rather than once per child. Learning engines keep the one-at-a-time path.
 
 ## Evolvers
 

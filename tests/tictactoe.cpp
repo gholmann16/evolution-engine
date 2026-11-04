@@ -4,6 +4,17 @@ class TicTacToe : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        void score_batch(Program * children, size_t n) const override {
+            if (!State::engine->batches())
+                return Test::score_batch(children, n);
+            BatchPlay play;
+            std::vector<size_t> lost, runtime;
+            exhaustive_batch(children, n, play, lost, runtime);
+            for (size_t c = 0; c < n; c++)
+                children[c].score = runtime[c] >= State::max_runtime ? State::max_runtime * 50
+                    : lost[c] ? lost[c] * 10000 + runtime[c] + State::engine->size(children[c].code) * 10 : 0;
+        }
+
         size_t score(const void * code) const override {
             alignas(256) char output[256] = {0};
             alignas(256) char board[256] = "         ";

@@ -9,6 +9,15 @@ struct Program {
     size_t score;
 };
 
+// One run of a batch, with its own genome. Like run(): fires comes back capped at max, and output is left untouched when capped
+struct BatchRun {
+    const void * code;
+    const char * input;
+    char * output;
+    size_t max;
+    size_t fires;
+};
+
 class Engine {
 public:
     virtual ~Engine() = default;
@@ -48,6 +57,10 @@ public:
     virtual void reward(float cost) {}
     // Once per generation before evolve(), with the elites whose children evolve() makes
     virtual void guide(const Program * elites, size_t count) {}
+    // Engines that run many genomes at once (NetworkGPU). Genomes passed to run_batch() stay unchanged until the next batch_begin()
+    virtual bool batches() const { return false; }
+    virtual void batch_begin() {}
+    virtual void run_batch(BatchRun * runs, size_t n) {}
 };
 
 
@@ -96,6 +109,11 @@ public:
     virtual std::string display(const void * code) const { return ""; }
     // How many leading output bytes score() reads, so engines can tell which outputs matter
     virtual int output_bytes() const { return 256; }
+    // Scores n children at once. Tests override it to hand batching engines every child's runs together
+    virtual void score_batch(Program * children, size_t n) const {
+        for (size_t i = 0; i < n; i++)
+            children[i].score = score(children[i].code);
+    }
 };
 
 extern Test * tests[];
@@ -153,5 +171,5 @@ namespace State {
     inline size_t runs = 0;
 
     inline const char * output = "data.txt";
-inline size_t worker_threads = 8;
+    inline size_t worker_threads = 8;
 }

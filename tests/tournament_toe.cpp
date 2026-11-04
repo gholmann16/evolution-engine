@@ -7,6 +7,20 @@ class Tournament_Toe : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        void score_batch(Program * children, size_t n) const override {
+            if (!State::engine->batches())
+                return Test::score_batch(children, n);
+            BatchPlay play;
+            std::vector<int> wins = hof_wins_batch(children, n, play);
+            std::vector<size_t> lost, runtime;
+            exhaustive_batch(children, n, play, lost, runtime);
+            for (size_t c = 0; c < n; c++) {
+                int hof = (int)(State::total_famers * 2) - wins[c];
+                children[c].score = runtime[c] >= State::max_runtime ? State::max_runtime * 50
+                    : (hof + lost[c]) * 10000 + runtime[c] + State::engine->size(children[c].code) * 10;
+            }
+        }
+
         size_t score(const void * code) const override {
             int hof = hof_cost(code);
 

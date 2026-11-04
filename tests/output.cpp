@@ -35,6 +35,28 @@ class Output : public Test {
     public:
         int output_bytes() const override { return 12; }   // "Hello World" and its terminator
 
+        void score_batch(Program * children, size_t n) const override {
+            if (!State::engine->batches())
+                return Test::score_batch(children, n);
+            if (current_generation != State::runs)
+                prepare_inputs();
+            State::engine->batch_begin();
+            std::vector<BatchRun> runs(n * OUTPUT_TRIALS);
+            std::vector<char> out(n * OUTPUT_TRIALS * 256, 0);
+            for (size_t r = 0; r < runs.size(); r++)
+                runs[r] = {children[r / OUTPUT_TRIALS].code, noise_inputs[r % OUTPUT_TRIALS], &out[r * 256], State::max_runtime, 0};
+            State::engine->run_batch(runs.data(), runs.size());
+            for (size_t c = 0; c < n; c++) {
+                size_t total_error = 0;
+                bool capped = false;
+                for (int t = 0; t < OUTPUT_TRIALS; t++) {
+                    capped |= runs[c * OUTPUT_TRIALS + t].fires == State::max_runtime;
+                    total_error += trial_error(&out[(c * OUTPUT_TRIALS + t) * 256]);
+                }
+                children[c].score = capped ? State::max_runtime * 50 : total_error ? total_error * 50 + State::engine->size(children[c].code) : 0;
+            }
+        }
+
         // Input is random noise, regenerated every generation, in
         // OUTPUT_TRIALS different trials -- a program that hardcodes "Hello
         // World" off whatever garbage it happens to read (or just never

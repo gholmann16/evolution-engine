@@ -20,6 +20,29 @@ class Add : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        void score_batch(Program * children, size_t n) const override {
+            if (!State::engine->batches())
+                return Test::score_batch(children, n);
+            if (current_generation != State::runs)
+                prepare_answer();
+            State::engine->batch_begin();
+            std::vector<BatchRun> runs(n * 10);
+            std::vector<char> out(n * 10 * 256, 0);
+            for (size_t r = 0; r < runs.size(); r++)
+                runs[r] = {children[r / 10].code, inputs[r % 10].data, &out[r * 256], State::max_runtime, 0};
+            State::engine->run_batch(runs.data(), runs.size());
+            for (size_t c = 0; c < n; c++) {
+                size_t runtime = 0, error = 0;
+                bool capped = false;
+                for (int i = 0; i < 10 && !capped; i++) {
+                    runtime += runs[c * 10 + i].fires;
+                    capped = runtime >= State::max_runtime;
+                    error += abs(sum[i] - (unsigned char)out[(c * 10 + i) * 256]);
+                }
+                children[c].score = capped ? State::max_runtime * 50 : error ? runtime + State::engine->size(children[c].code) * 5 + error * 10000 : 0;
+            }
+        }
+
         size_t score(const void * code) const override {
             if (current_generation != State::runs)
             prepare_answer();
