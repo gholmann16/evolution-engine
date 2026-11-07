@@ -423,6 +423,32 @@ class Brain : public Engine {
             return output;
         }
 
+        // Every "{input, output, multiplier}" in debug()'s text, in order
+        void * parse(const std::string & text) override {
+            std::string * genome = new std::string();
+            for (size_t at = text.find('{'); at != std::string::npos; at = text.find('{', at + 1)) {
+                const char * p = text.c_str() + at + 1;
+                char * end;
+                unsigned long input = strtoul(p, &end, 10);
+                bool ok = end != p && *end == ',';
+                unsigned long output = ok ? strtoul(p = end + 1, &end, 10) : 0;
+                ok = ok && end != p && *end == ',';
+                float multiplier = ok ? strtof(p = end + 1, &end) : 0;
+                ok = ok && end != p && std::isfinite(multiplier) && input < EXCLUDING && output >= HIDDEN_START && output < SIZE;
+                if (!ok) {
+                    delete genome;
+                    return nullptr;
+                }
+                Synapse s = {(unsigned short)input, (unsigned short)output, multiplier};
+                genome->append(reinterpret_cast<const char *>(&s), sizeof(Synapse));
+            }
+            if (genome->empty()) {
+                delete genome;
+                return nullptr;
+            }
+            return genome;
+        }
+
         // Backward-reachability slice from the first VISIBLE_OUTPUT_BYTES
         // output bytes: kept[n] means a synapse can still influence one of
         // those bytes, directly or through some chain of other synapses.

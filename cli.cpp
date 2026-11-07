@@ -1,4 +1,6 @@
 #include <runner.hpp>
+#include <fstream>
+#include <sstream>
 #include <time.h>
 #include <string.h>
 #include <ranges>
@@ -32,6 +34,7 @@ void help() {
     puts("-s, --seed\t\tSets the seed for a generation. Only used for debug purposes.");
     puts("-o, --output\t\tSets the output file for the span of score data.");
     puts("-m, --max-runtime\tSets the engine run() iteration cap every test scores against (was a separate hardcoded constant per test).");
+    puts("-a, --ancestor\tStarts every child and hall of famer from a genome file (the engine's debug() text, like graph.txt) instead of the engine's own ancestor.");
 }
 
 void list() {
@@ -61,6 +64,7 @@ int pos(const char ** map, char * name, int lim) {
 }
 
 int main(int argc, char * argv[]) {
+    const char * ancestor_file = nullptr;
     if (argc < 2) {
         help();
         return 0;
@@ -110,6 +114,9 @@ int main(int argc, char * argv[]) {
             case hash("-x"): case hash("--executions"):
                 sscanf(argv[++i], "%zu", &State::max_executions);
                 break;
+            case hash("-a"): case hash("--ancestor"):
+                ancestor_file = argv[++i];
+                break;
             case hash("-w"): case hash("--workers"):
                 sscanf(argv[++i], "%zu", &State::worker_threads);
                 break;
@@ -125,14 +132,26 @@ int main(int argc, char * argv[]) {
     else if (!State::seed)
         State::seed = time(NULL);
 
+    void * ancestor = nullptr;
+    if (ancestor_file) {
+        std::ifstream file(ancestor_file);
+        if (!file) {
+            printf("couldn't read %s\n", ancestor_file);
+            return -1;
+        }
+        std::stringstream text;
+        text << file.rdbuf();
+        ancestor = State::engine->parse(text.str());
+        if (!ancestor) {
+            printf("%s isn't a %s genome\n", ancestor_file, engine_names[State::engine->factory_id]);
+            return -1;
+        }
+    }
+
     State::children = new Program[State::total_creatures];
     State::hall_of_fame = (void**)malloc(State::total_famers * sizeof(void *));
-
-    for (size_t famer = 0; famer < State::total_famers; famer++)
-        State::hall_of_fame[famer] = State::engine->ancestor_prog();
-
-    for(size_t ancestor = 0; ancestor < State::total_creatures; ancestor++)
-        State::children[ancestor].code = State::engine->ancestor_prog();
+    populate(ancestor);
+    delete static_cast<std::string *>(ancestor);
     // Same worker pool every later generation's scoring uses, instead of one
     // genome at a time on this one thread -- serially scoring a 10,000-strong
     // neural population here could take minutes instead of seconds.

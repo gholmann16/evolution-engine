@@ -11,6 +11,16 @@
 
 void * last_code = NULL;
 
+void populate(const void * ancestor) {
+    auto make = [&]() -> void * {
+        return ancestor ? new std::string(*static_cast<const std::string *>(ancestor)) : State::engine->ancestor_prog();
+    };
+    for (size_t famer = 0; famer < State::total_famers; famer++)
+        State::hall_of_fame[famer] = make();
+    for (size_t child = 0; child < State::total_creatures; child++)
+        State::children[child].code = make();
+}
+
 // Returns false = end program
 bool cli_interpret() {
     bool repeat = false;

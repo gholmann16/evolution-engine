@@ -56,7 +56,7 @@ make web.out
 
 The program serves the page itself and only listens on this machine, so there's nothing else to install or run. Pick an engine, evolver and test, set the population and limits, and press Start. The page shows a live fan chart (10th–90th percentile band, median, best, on a log scale), the top 10 genomes, and the champion's record from the test.
 
-Clicking a genome shows its dump (pruned to what can reach the outputs, for the neural engines) and a playground: a board to play it at tic-tac-toe for the tic-tac-toe tests, or an input box that runs it on the bytes you type for the others. The genome always sees itself as X, the same way the tests feed it. A seed plays out the same in the browser as in the CLI.
+The Ancestor menu starts a run from a genome in [`ancestors/`](ancestors) instead of the engine's own ancestor, listing only the files the selected engine can read (or upload one). The "save" link above a genome's dump downloads the whole thing in that format, ready to drop into `ancestors/`; the CLI takes the same files with `-a`. `ancestors/tictactoe_first_empty.txt` is a 57-synapse network that always plays the first empty square. Clicking a genome shows its dump (pruned to what can reach the outputs, for the neural engines) and a playground: a board to play it at tic-tac-toe for the tic-tac-toe tests, or an input box that runs it on the bytes you type for the others. The genome always sees itself as X, the same way the tests feed it. A seed plays out the same in the browser as in the CLI.
 
 ![The web UI during an Output run](<web.png>)
 

@@ -53,6 +53,8 @@
     <label>Max runtime <input id="runtime" type="number" min="1" value="10000000"></label>
     <label>Seed (0 = random) <input id="seed" type="number" min="0" value="0"></label>
     <label>Generations (0 = no limit) <input id="generations" type="number" min="0" value="0"></label>
+    <label>Ancestor <select id="ancestor"></select></label>
+    <input id="upload" type="file" hidden>
     <button class="primary" id="start">Start</button>
     <button id="stop">Stop</button>
   </section>
@@ -71,7 +73,7 @@
     <div class="panel">
       <h2 id="detailtitle">Champion</h2>
       <div id="play"></div>
-      <h2 style="margin-top: 14px">Genome</h2>
+      <h2 style="margin-top: 14px">Genome <a id="save" href="/download?i=0" download="genome.txt" title="The whole genome, ready to load as an ancestor">save</a></h2>
       <pre id="dump">Start a run to see genomes here.</pre>
     </div>
   </section>
@@ -83,9 +85,9 @@ const neural = ["Network", "Baldwinian", "Lamarckian", "Guided", "Jev", "Network
 const games = ["TicTacToe", "Tic_Off", "Tournament_Toe"];
 let options = null, rows = [], leaders = [], selected = 0, lastGeneration = -1, testName = "";
 
-async function api(path, params = {}) {
+async function api(path, params = {}, body) {
   const q = new URLSearchParams(params).toString();
-  const r = await fetch(path + (q ? "?" + q : ""));
+  const r = await fetch(path + (q ? "?" + q : ""), body === undefined ? {} : { method: "POST", body });
   return r.json();
 }
 
@@ -94,11 +96,22 @@ async function init() {
   for (const [id, list] of [["engine", options.engines], ["evolver", options.evolvers], ["test", options.tests]])
     $(id).innerHTML = list.map((n, i) => `<option value="${i}">${n}</option>`).join("");
   $("test").value = Math.max(0, options.tests.indexOf("Output"));
-  $("engine").onchange = () => { $("runtime").value = neural.includes(options.engines[$("engine").value]) ? 10000000 : 100000; };
+  $("engine").onchange = () => { $("runtime").value = neural.includes(options.engines[$("engine").value]) ? 10000000 : 100000; listAncestors(); };
+  $("ancestor").onchange = () => { $("upload").hidden = $("ancestor").value !== "upload"; };
+  listAncestors();
   $("start").onclick = start;
   $("stop").onclick = () => api("/api/stop");
   window.onresize = draw;
   poll();
+}
+
+// Files in ancestors/ that the selected engine can read, plus uploading one
+async function listAncestors() {
+  const { ancestors } = await api("/api/ancestors", { engine: $("engine").value });
+  const keep = $("ancestor").value;
+  $("ancestor").innerHTML = `<option value="">engine's own</option>` + ancestors.map(n => `<option>${n}</option>`).join("") + `<option value="upload">upload a file…</option>`;
+  if ([...$("ancestor").options].some(o => o.value === keep)) $("ancestor").value = keep;
+  $("upload").hidden = $("ancestor").value !== "upload";
 }
 
 async function start() {
@@ -106,7 +119,10 @@ async function start() {
   testName = "";
   const params = {};
   for (const id of ["engine", "evolver", "test", "children", "famers", "randomness", "runtime", "seed", "generations"]) params[id] = $(id).value;
-  const r = await api("/api/start", params);
+  const file = $("ancestor").value === "upload" ? $("upload").files[0] : undefined;
+  if ($("ancestor").value === "upload" && !file) return alert("Pick a file to upload, or another ancestor.");
+  if ($("ancestor").value && !file) params.ancestor = $("ancestor").value;
+  const r = await api("/api/start", params, file ? await file.text() : undefined);
   if (r.error) alert(r.error);
   draw();
 }
@@ -138,6 +154,7 @@ function renderTop() {
 
 async function loadGenome() {
   $("detailtitle").textContent = selected === 0 ? "Champion" : `#${selected + 1}`;
+  $("save").href = `/download?i=${selected}`;
   const g = await api("/api/genome", { i: selected });
   $("dump").textContent = g.error || g.dump;
 }

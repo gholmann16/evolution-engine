@@ -47,6 +47,8 @@ public:
     virtual std::string debug(const void * code) = 0;
     // Same as debug(), but with unreachable structure pruned
     virtual std::string clean_debug(const void * code) { return debug(code); }
+    // Reads a genome back from debug()'s text, to start from a saved one. nullptr when the text isn't one of this engine's genomes
+    virtual void * parse(const std::string & text) { return nullptr; }
     // Allocated string ready to be passed to assembler. Currently unused/unfinished in every engine
     virtual std::string compile(const void * code) = 0;
     // Possibily fuzzy equality check, used for hall-of-fame repeat detection and fitness pool diversity checks.

@@ -12,6 +12,7 @@
 #include <ctime>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -20,6 +21,7 @@
 #include <vector>
 
 bool cli_interpret();   // runner.cpp: hall of fame, repeat count, stop when solved or stuck
+void populate(const void * ancestor);
 
 namespace {
     struct Top { std::string code; size_t score, size; };
@@ -34,6 +36,7 @@ namespace {
 
     std::thread worker;
     std::atomic<bool> running{false};
+    std::filesystem::path ancestor_dir = "ancestors";   // genome files to start from, offered to the engines that can parse them
     const int percentiles[] = {100, 99, 98, 97, 96, 95, 94, 93, 92, 91, 90, 80, 70, 60, 50, 40, 30, 20, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0};
 
     void publish(double took) {
@@ -53,7 +56,8 @@ namespace {
         seconds = took;
     }
 
-    void evolve(int engine, int evolver, int test) {
+    // ancestor: a genome from Engine::parse() to start every child and hall of famer from, or nullptr for the engine's own
+    void evolve(int engine, int evolver, int test, std::string * ancestor) {
         State::engine = make_engine(engine);
         State::comp = make_engine(engine);
         State::evolver = evolvers[evolver];
@@ -64,10 +68,8 @@ namespace {
         srand(1);   // same ancestors as a fresh CLI run, so a seed plays out the same in both
         State::children = new Program[State::total_creatures]();
         State::hall_of_fame = new void * [State::total_famers];
-        for (size_t f = 0; f < State::total_famers; f++)
-            State::hall_of_fame[f] = State::engine->ancestor_prog();
-        for (size_t i = 0; i < State::total_creatures; i++)
-            State::children[i].code = State::engine->ancestor_prog();
+        populate(ancestor);
+        delete ancestor;
         parallel_score(0, State::total_creatures);
         publish(0);
 
@@ -120,6 +122,42 @@ namespace {
             at = end + 1;
         }
         return fallback;
+    }
+
+    std::string decode(const std::string & s) {
+        std::string out;
+        for (size_t i = 0; i < s.size(); i++) {
+            if (s[i] == '+')
+                out += ' ';
+            else if (s[i] == '%' && i + 2 < s.size())
+                out += (char)strtol(s.substr(i + 1, 2).c_str(), nullptr, 16), i += 2;
+            else
+                out += s[i];
+        }
+        return out;
+    }
+
+    std::string read_file(const std::filesystem::path & path) {
+        std::ifstream file(path);
+        std::stringstream text;
+        text << file.rdbuf();
+        return text.str();
+    }
+
+    // Names of the files in ancestor_dir that engine `id` reads as one of its genomes
+    std::vector<std::string> ancestors_for(int id) {
+        std::vector<std::string> names;
+        std::error_code missing;
+        Engine * e = make_engine(id);
+        for (const auto & entry : std::filesystem::directory_iterator(ancestor_dir, missing))
+            if (entry.is_regular_file())
+                if (void * code = e->parse(read_file(entry.path()))) {
+                    names.push_back(entry.path().filename().string());
+                    delete static_cast<std::string *>(code);
+                }
+        delete e;
+        std::sort(names.begin(), names.end());
+        return names;
     }
 
     size_t number(const std::string & query, const std::string & name, size_t fallback) {
@@ -175,7 +213,8 @@ namespace {
         return engine->run(input, output, State::max_runtime);
     }
 
-    std::string api(const std::string & path, const std::string & query) {
+    // body: what a POST sent, an uploaded ancestor genome's text for /api/start
+    std::string api(const std::string & path, const std::string & query, const std::string & body) {
         if (path == "/api/options") {
             return "{\"engines\":" + names(engine_names, num_engines) + ",\"evolvers\":" + names(evolver_names, num_evolvers) +
                    ",\"tests\":" + names(test_names, num_tests) + ",\"children\":" + std::to_string(State::total_creatures) +
@@ -187,6 +226,19 @@ namespace {
             int engine = number(query, "engine", 0), evolver = number(query, "evolver", 0), test = number(query, "test", 0);
             if (engine >= num_engines || evolver >= num_evolvers || test >= num_tests)
                 return "{\"error\":\"unknown engine, evolver or test\"}";
+            std::string * ancestor = nullptr, name = decode(param(query, "ancestor")), text = body;
+            if (text.empty() && !name.empty()) {
+                if (name.find('/') != std::string::npos || name[0] == '.')
+                    return "{\"error\":\"bad ancestor name\"}";
+                text = read_file(ancestor_dir / name);
+            }
+            if (!text.empty() || !name.empty()) {
+                Engine * e = make_engine(engine);
+                ancestor = static_cast<std::string *>(e->parse(text));
+                delete e;
+                if (!ancestor)
+                    return "{\"error\":" + quote((name.empty() ? std::string("that file") : name) + " isn't a " + engine_names[engine] + " genome") + "}";
+            }
             State::total_creatures = std::max<size_t>(2, number(query, "children", State::total_creatures));
             State::total_famers = number(query, "famers", State::total_famers);
             State::def_rand = std::max<size_t>(1, number(query, "randomness", State::def_rand));
@@ -203,8 +255,13 @@ namespace {
                 message = "running";
             }
             running = true;
-            worker = std::thread(evolve, engine, evolver, test);
+            worker = std::thread(evolve, engine, evolver, test, ancestor);
             return "{\"seed\":" + std::to_string(State::seed) + "}";
+        }
+        if (path == "/api/ancestors") {
+            int engine = number(query, "engine", 0);
+            std::vector<std::string> list = engine < num_engines ? ancestors_for(engine) : std::vector<std::string>();
+            return "{\"ancestors\":" + names(list, (int)list.size()) + "}";
         }
         if (path == "/api/stop") {
             stop();
@@ -290,9 +347,27 @@ namespace {
         return "";
     }
 
-    void reply(int client, const std::string & status, const std::string & type, const std::string & body) {
+    // A top genome's whole debug() text, which -a and the ancestor picker read back
+    std::string download(const std::string & query) {
+        size_t i = number(query, "i", 0);
+        std::string code;
+        int id;
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            if (i >= top.size())
+                return "";
+            code = top[i].code;
+            id = engine_id;
+        }
+        Engine * e = make_engine(id);
+        std::string text = e->debug(&code);
+        delete e;
+        return text;
+    }
+
+    void reply(int client, const std::string & status, const std::string & type, const std::string & body, const std::string & extra = "") {
         std::string head = "HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + std::to_string(body.size()) +
-                           "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                           "\r\nCache-Control: no-store\r\n" + extra + "Connection: close\r\n\r\n";
         std::string all = head + body;
         for (size_t sent = 0; sent < all.size();) {
             ssize_t n = write(client, all.data() + sent, all.size() - sent);
@@ -318,6 +393,8 @@ int main(int argc, char * argv[]) {
         file.open("web/index.html");
     std::stringstream page;
     page << file.rdbuf();
+    if (std::filesystem::is_directory(here + "ancestors"))
+        ancestor_dir = here + "ancestors";
     if (page.str().empty()) {
         fprintf(stderr, "couldn't read web/index.html (run from the repo or next to it)\n");
         return 1;
@@ -343,12 +420,27 @@ int main(int argc, char * argv[]) {
         if (client < 0)
             continue;
         std::string request;
-        char buffer[4096];
+        char buffer[65536];
         while (request.find("\r\n\r\n") == std::string::npos && request.size() < 65536) {
             ssize_t n = read(client, buffer, sizeof buffer);
             if (n <= 0)
                 break;
             request.append(buffer, n);
+        }
+        size_t head_end = request.find("\r\n\r\n");
+        std::string headers = request.substr(0, head_end), body;
+        std::transform(headers.begin(), headers.end(), headers.begin(), [](unsigned char c) { return std::tolower(c); });
+        size_t length_at = headers.find("\r\ncontent-length:");
+        if (head_end != std::string::npos && length_at != std::string::npos) {
+            size_t length = std::min<size_t>(strtoull(headers.c_str() + length_at + 17, nullptr, 10), 1 << 28);
+            body = request.substr(head_end + 4);
+            while (body.size() < length) {
+                ssize_t n = read(client, buffer, std::min(sizeof buffer, length - body.size()));
+                if (n <= 0)
+                    break;
+                body.append(buffer, n);
+            }
+            body.resize(std::min(body.size(), length));
         }
         std::string target = request.substr(0, request.find("\r\n"));
         size_t space = target.find(' ');
@@ -356,8 +448,15 @@ int main(int argc, char * argv[]) {
         std::string path = target.substr(0, target.find('?')), query = target.find('?') == std::string::npos ? "" : target.substr(target.find('?') + 1);
         if (path == "/" || path == "/index.html")
             reply(client, "200 OK", "text/html; charset=utf-8", page.str());
-        else if (std::string body = api(path, query); !body.empty())
-            reply(client, "200 OK", "application/json", body);
+        else if (path == "/download") {
+            std::string text = download(query);
+            if (text.empty())
+                reply(client, "404 Not Found", "text/plain", "no such genome");
+            else
+                reply(client, "200 OK", "text/plain; charset=utf-8", text, "Content-Disposition: attachment; filename=\"genome.txt\"\r\n");
+        }
+        else if (std::string json = api(path, query, body); !json.empty())
+            reply(client, "200 OK", "application/json", json);
         else
             reply(client, "404 Not Found", "text/plain", "not found");
         close(client);

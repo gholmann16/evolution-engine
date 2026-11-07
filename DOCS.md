@@ -47,6 +47,8 @@ public:
     virtual std::string debug(const void * code) = 0;
     // Same as debug(), but with unreachable structure pruned
     virtual std::string clean_debug(const void * code) { return debug(code); }
+    // Reads a genome back from debug()'s text, to start from a saved one. nullptr when the text isn't one of this engine's genomes
+    virtual void * parse(const std::string & text) { return nullptr; }
     // Allocated string ready to be passed to assembler. Currently unused/unfinished in every engine
     virtual std::string compile(const void * code) = 0;
     // Possibily fuzzy equality check, used for hall-of-fame repeat detection and fitness pool diversity checks.
@@ -129,12 +131,13 @@ snapshot for the page after every generation. Each generation we:
 | `-m <N>` | `--max-runtime <N>` | `Engine::run()` iteration cap (`State::max_runtime`, default 100000). |
 | `-x <N>` | `--executions <N>` | Stop after N generations. |
 | `-w <N>` | `--workers <N>` | Scoring threads (`State::worker_threads`, default 8). |
+| `-a <path>` | `--ancestor <path>` | Start every child and hall of famer as a copy of this genome instead of `ancestor_prog()`. The file is the engine's `debug()` text: a Brainfuck program, or a neural engine's `{input, output, weight},` lines. `graph.txt` (the latest champion) and the web UI's "save" link both write one, and the web UI's Ancestor menu offers every file in `ancestors/` that the selected engine's `parse()` accepts. |
 
 Each flag that takes a value expects it as the *next* argv token (not in 
 `--flag=value` form). Unrecognized arguments print a warning and are
 otherwise ignored.
 
-Using these options, the first generation is built using `ancestor_prog()` as well as a default hall of fame, and then the program begins the evolutionary cycle.
+Using these options, the first generation is built using `ancestor_prog()` (or copies of the `-a` genome) as well as a default hall of fame, and then the program begins the evolutionary cycle. Tests stay engine-agnostic: a starting program for a task like Crc8 is a file for one engine, not part of the test.
 
 ## Engines
 

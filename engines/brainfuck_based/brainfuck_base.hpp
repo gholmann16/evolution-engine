@@ -49,6 +49,18 @@ class Brainfuck_Base : public Engine {
             return code_ref; // copies automatically
         }
 
+        // The program's characters, with whitespace allowed around them
+        void * parse(const std::string & text) {
+            std::string code;
+            for (char c : text) {
+                if (c && strchr(allowed_chars, c))
+                    code += c;
+                else if (!isspace((unsigned char)c))
+                    return nullptr;
+            }
+            return code.empty() ? nullptr : new std::string(code);
+        }
+
         std::string compile(const void * code) {
             return NULL;
         }
