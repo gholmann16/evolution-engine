@@ -291,24 +291,31 @@ class Brain : public Engine {
             }
         }
 
+        // Normalized so every test's cost scale gives an advantage in [-1, 1]; the first reward only sets the baseline
+        static float reward_step(float & baseline, int traced_rounds, float cost) {
+            float advantage = baseline < 0 ? 0 : std::clamp((baseline - cost) / std::max(baseline, 1e-3f), -1.0f, 1.0f);
+            baseline = baseline < 0 ? cost : BASELINE_DECAY * baseline + (1 - BASELINE_DECAY) * cost;
+            return LEARN_RATE * advantage / traced_rounds;   // trace / traced_rounds is in [-0.5, 1]
+        }
+
+        // Multiplicative keeps the sign. Below PRUNE_BELOW it snaps to 0 and stays dead instead of decaying into slow denormals
+        static float learned(float weight, float step, float trace) {
+            float w = weight * (1 + step * trace);
+            return std::fabs(w) < PRUNE_BELOW ? 0 : std::clamp(w, -MAX_WEIGHT, MAX_WEIGHT);
+        }
+
         // Reward-modulated update: better than this load's running expected cost strengthens synapses with a positive trace
         // and weakens negative ones, worse does the opposite. Only touches real synapses (head[SIZE] == exact count after load)
         void reward(float cost) override {
             if (!tracing() || traced_rounds == 0)
                 return;
-            // Normalized so every test's cost scale gives an advantage in [-1, 1]; the first reward only sets the baseline
-            float advantage = baseline < 0 ? 0 : std::clamp((baseline - cost) / std::max(baseline, 1e-3f), -1.0f, 1.0f);
-            baseline = baseline < 0 ? cost : BASELINE_DECAY * baseline + (1 - BASELINE_DECAY) * cost;
-            const float step = LEARN_RATE * advantage / traced_rounds;   // trace / traced_rounds is in [-0.5, 1]
+            const float step = reward_step(baseline, traced_rounds, cost);
             const int n = head[SIZE];
             for (int i = 0; i < n; i++) {
                 if (recording)
                     credit[i] += step * synapses[i].trace;
-                else {
-                    // Multiplicative keeps the sign. Below PRUNE_BELOW it snaps to 0 and stays dead instead of decaying into slow denormals
-                    float w = synapses[i].weight * (1 + step * synapses[i].trace);
-                    synapses[i].weight = std::fabs(w) < PRUNE_BELOW ? 0 : std::clamp(w, -MAX_WEIGHT, MAX_WEIGHT);
-                }
+                else
+                    synapses[i].weight = learned(synapses[i].weight, step, synapses[i].trace);
                 synapses[i].trace = 0;
             }
             traced_rounds = 0;

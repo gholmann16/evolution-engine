@@ -4,6 +4,8 @@
 #include <map>
 #include <string>
 
+class Test;
+
 struct Program {
     void * code;
     size_t score;
@@ -61,6 +63,9 @@ public:
     virtual bool batches() const { return false; }
     virtual void batch_begin() {}
     virtual void run_batch(BatchRun * runs, size_t n) {}
+    // Engines that score many children at once by stepping every child's test together (BaldwinianGPU, LamarckianGPU).
+    // False leaves the test to score them one by one
+    virtual bool score_together(const Test * test, Program * children, size_t n) { return false; }
 };
 
 
@@ -110,10 +115,7 @@ public:
     // How many leading output bytes score() reads, so engines can tell which outputs matter
     virtual int output_bytes() const { return 256; }
     // Scores n children at once. Tests override it to hand batching engines every child's runs together
-    virtual void score_batch(Program * children, size_t n) const {
-        for (size_t i = 0; i < n; i++)
-            children[i].score = score(children[i].code);
-    }
+    virtual void score_batch(Program * children, size_t n) const;
 };
 
 extern Test * tests[];
@@ -172,4 +174,11 @@ namespace State {
 
     inline const char * output = "data.txt";
     inline size_t worker_threads = 8;
+}
+
+inline void Test::score_batch(Program * children, size_t n) const {
+    if (State::engine->score_together(this, children, n))
+        return;
+    for (size_t i = 0; i < n; i++)
+        children[i].score = score(children[i].code);
 }

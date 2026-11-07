@@ -20,17 +20,18 @@ class TicTacToe : public Test {
             alignas(256) char board[256] = "         ";
             alignas(256) char board2[256] = "         ";
 
+            Search search;
             State::engine->load(code);
-            first_turn_x(board, output);
-            size_t lost = place(board, output[0], 'X') ? 384 : exhaustive_play(board, output, 8, 'X', 'O');
-            lost += exhaustive_play(board2, output, 9, 'O', 'X');
+            first_turn_x(search, board, output);
+            size_t lost = place(board, output[0], 'X') ? 384 : exhaustive_play(search, board, output, 8, 'X', 'O');
+            lost += exhaustive_play(search, board2, output, 9, 'O', 'X');
 
             if (State::verbose)
                 printf("(%zu)\t", lost);
-            if (exhaustive_runtime >= State::max_runtime)
+            if (search.runtime >= State::max_runtime)
                 return State::max_runtime * 50;
             else if (lost)
-                return lost * 10000 + exhaustive_runtime + State::engine->size(code) * 10;
+                return lost * 10000 + search.runtime + State::engine->size(code) * 10;
             else
                 return 0;
         }
@@ -40,13 +41,13 @@ class TicTacToe : public Test {
             alignas(256) char board[256] = "         ";
             alignas(256) char board2[256] = "         ";
 
+            Search search;
             State::engine->load(code);
-            exhaustive_wins = 0;
-            first_turn_x(board, output);
+            first_turn_x(search, board, output);
             if (!place(board, output[0], 'X'))
-                exhaustive_play(board, output, 8, 'X', 'O');
-            exhaustive_play(board2, output, 9, 'O', 'X');
+                exhaustive_play(search, board, output, 8, 'X', 'O');
+            exhaustive_play(search, board2, output, 9, 'O', 'X');
 
-            return std::to_string(exhaustive_wins) + "/1329 games won";
+            return std::to_string(search.wins) + "/1329 games won";
         }
 };

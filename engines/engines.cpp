@@ -6,6 +6,7 @@
 #include "neural_based/jev.cpp"
 #ifdef __APPLE__   // Metal
 #include "neural_based/network_gpu.cpp"
+#include "neural_based/learning_gpu.cpp"
 #endif
 #include "brainfuck_based/brainfuck.cpp"
 #ifdef __x86_64__   // JitFuck and Skipfuck emit x86-64 machine code
@@ -22,6 +23,8 @@ const char * engine_names[] {
     "Jev",
 #ifdef __APPLE__
     "NetworkGPU",
+    "BaldwinianGPU",
+    "LamarckianGPU",
 #endif
 #ifdef __x86_64__
     "JitFuck",
@@ -41,6 +44,8 @@ static Engine * (*raw_factories[])() {
     [] () -> Engine * { return new Jev(); },
 #ifdef __APPLE__
     [] () -> Engine * { return new NetworkGPU(); },
+    [] () -> Engine * { return new BaldwinianGPU(); },
+    [] () -> Engine * { return new LamarckianGPU(); },
 #endif
 #ifdef __x86_64__
     [] () -> Engine * { return new JitFuck(); },

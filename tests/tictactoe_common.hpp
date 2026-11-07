@@ -91,15 +91,18 @@ inline int hof_cost(const void * code) {
 // Exhaustive minimax-style search: `player` is the mark under test, run
 // through the engine every time; `other`'s moves are tried out directly,
 // covering every possible reply rather than just one opponent's play.
-inline thread_local size_t exhaustive_runtime;
-inline thread_local size_t exhaustive_wins;
+// Search holds what one search adds up, kept per search so many can be in flight on one thread (BaldwinianGPU's fibers)
+struct Search {
+    size_t runtime = 0;
+    size_t wins = 0;
+};
 
-inline size_t exhaustive_play(char board[256], char output[256], int empty, char player, char other) {
+inline size_t exhaustive_play(Search & search, char board[256], char output[256], int empty, char player, char other) {
     alignas(256) char save_board[256];
     size_t total_recursive_score = 0;
     size_t games_left[] = {1, 1, 1, 2, 3, 8, 15, 48, 105};
 
-    for (int i = 0; i < 9 && exhaustive_runtime <= State::max_runtime; i++) {
+    for (int i = 0; i < 9 && search.runtime <= State::max_runtime; i++) {
         if (board[i] != ' ')
             continue;
         memcpy(save_board, board, 256);
@@ -111,7 +114,7 @@ inline size_t exhaustive_play(char board[256], char output[256], int empty, char
             continue;
         }
 
-        exhaustive_runtime += run_as_x(State::engine, save_board, output, State::max_runtime - exhaustive_runtime, player);
+        search.runtime += run_as_x(State::engine, save_board, output, State::max_runtime - search.runtime, player);
         if (place(save_board, output[0], player)) {
             State::engine->reward(1);
             total_recursive_score += games_left[empty - 1];
@@ -120,18 +123,18 @@ inline size_t exhaustive_play(char board[256], char output[256], int empty, char
 
         if (won(save_board, player)) {
             State::engine->reward(0);
-            exhaustive_wins += games_left[empty - 1];
+            search.wins += games_left[empty - 1];
         }
         else if (empty)
-            total_recursive_score += exhaustive_play(save_board, output, empty - 2, player, other);
+            total_recursive_score += exhaustive_play(search, save_board, output, empty - 2, player, other);
         else
             State::engine->reward(0.5f);
     }
     return total_recursive_score;
 }
 
-inline void first_turn_x(char board[256], char output[256]) {
-    exhaustive_runtime = run_as_x(State::engine, board, output, State::max_runtime, 'X');
+inline void first_turn_x(Search & search, char board[256], char output[256]) {
+    search.runtime = run_as_x(State::engine, board, output, State::max_runtime, 'X');
 }
 
 // Batched play for engines that batch (NetworkGPU): every genome's runs go to the engine together, a game turn or search

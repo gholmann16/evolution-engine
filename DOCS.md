@@ -5,7 +5,7 @@ Everything lives behind three abstract interfaces and one global mutable state, 
 ## Contents
 
 - [Program](#program) the structure used to transport data
-- [Engines](#engines) — Brainfuck, JitFuck, Skipfuck, Network, Baldwinian, Lamarckian
+- [Engines](#engines) — Brainfuck, JitFuck, Skipfuck, Network, Baldwinian, Lamarckian, Guided, Jev, NetworkGPU, BaldwinianGPU, LamarckianGPU
 - [Evolvers](#evolvers) — Squarelite, Above_Average, Top_10_Percent
 - [Tests](#tests) — Crc8, Output, Tic_Off, TicTacToe, Add
 - [Output files](#output-files) — `data.txt`, `graph.txt`
@@ -179,7 +179,15 @@ Hall of famers are frozen: they run with learning off and ignore `reward()`, lik
 
 Same genome and results as `Network`, bit for bit, but batches run on the GPU through Metal (`metal.mm`, compiled at runtime in safe math mode), one threadgroup per run. Each target neuron pulls its incoming synapses in the order `Brain::fire()` pushes them, so every float sum rounds the same way. Single runs (the web UI's playground, `display()`) stay on the CPU. Only macOS builds it.
 
-**Batched scoring.** Each scoring thread hands its whole slice of children to `Test::score_batch()`. For engines that batch (`Network` on the CPU, `NetworkGPU` on the GPU), Add, Output and Crc8 send every child's trials in one batch, and the tic-tac-toe tests advance every game a turn, and the exhaustive search a level, per batch. A network answers a board the same way every time, so each (genome, board) is run once per batch and reused: a hall of famer's opening move is computed once rather than once per child. Learning engines keep the one-at-a-time path.
+**Batched scoring.** Each scoring thread hands its whole slice of children to `Test::score_batch()`. For engines that batch (`Network` on the CPU, `NetworkGPU` on the GPU), Add, Output and Crc8 send every child's trials in one batch, and the tic-tac-toe tests advance every game a turn, and the exhaustive search a level, per batch. A network answers a board the same way every time, so each (genome, board) is run once per batch and reused: a hall of famer's opening move is computed once rather than once per child. Learning engines can't reuse answers, see below.
+
+### `BaldwinianGPU` / `LamarckianGPU` => learning networks on the GPU (macOS)
+
+Same genomes and results as `Baldwinian` and `Lamarckian`, bit for bit, with the runs on the GPU. A learning network's runs depend on every reward before them, so they can't be reordered or reused. Instead `Engine::score_together()` runs every child's own `score()` in its own fiber (a small stack switch in `learning_gpu.cpp`), which pauses at each `run()`. Once every fiber has paused, their runs go to the GPU as one batch and each fiber carries on, so every child sees exactly the load/run/reward order, and the same caps, as on the CPU. Tests don't change: anything they keep per search has to live on the stack rather than in a `thread_local`, since one thread hosts many fibers (`Search` in `tictactoe_common.hpp`).
+
+The kernel (`run_learning`, sharing its body with `NetworkGPU`'s) keeps each learner's eligibility traces in GPU memory. `reward()` runs on the CPU over that memory, which macOS shares with the GPU, using the same `Brain::reward_step()` and `Brain::learned()` as the CPU engines. `LamarckianGPU`'s write-back only depends on the weights at the time, so it waits until something reads the genome (`size()`, `equal()`, a reload, the end of the score). Hall of famers don't learn, so their runs are memoized per score like `BatchPlay`'s.
+
+Each scoring thread steps its own fibers, so fewer threads mean bigger GPU batches: `-w 2` or `-w 3` is fastest on an M5 Max (against the CPU engines at `-w 18`: about 3x on Tic_Off, 1.4-1.7x on Tournament_Toe and Output, even on Add). Without a Metal device they fall back to scoring one by one on the CPU.
 
 ## Evolvers
 
