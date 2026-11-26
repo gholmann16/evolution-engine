@@ -1,5 +1,6 @@
 #pragma once
 #include <state.hpp>
+#include "hall_of_fame.hpp"
 #include <cstring>
 #include <string>
 #include <vector>
@@ -47,45 +48,99 @@ inline size_t run_as_x(Engine * engine, char board[256], char output[256], size_
     return cost;
 }
 
-inline int fight(Engine * first, Engine * second) {
+// The most moves one side makes in a game (X's five)
+constexpr uint32_t TOE_MAX_MOVES = 5;
+
+// One game, `first` playing X: how it went for `first`, and each side's legal moves
+inline GameResult fight(Engine * first, Engine * second) {
     alignas(256) char board[256] = "         ";
     alignas(256) char output[256] = {0};
+    GameResult result;
     for (int turn = 0; turn < 9; turn++) {
         Engine * mover = (turn % 2 == 0) ? first : second;
         char mark = (turn % 2 == 0) ? 'X' : 'O';
-        if (run_as_x(mover, board, output, State::max_runtime, mark) == State::max_runtime || place(board, output[0], mark))
-            return (turn % 2 == 0) ? -1 : 1;
-        if (won(board, mark))
-            return (turn % 2 == 0) ? 1 : -1;
-    }
-    return 0;
-}
-
-// Self-pairing plays out normally (decisive nets 1, same as any mixed
-// record) -- only a true tie needs a special case, since neither direction
-// alone can ever score a tie's full 2.
-inline int hof_wins(const void * code) {
-    State::engine->load(code);
-    int wins = 0;
-    for (size_t i = 0; i < State::total_famers; i++) {
-        State::comp->load(State::hall_of_fame[i]);
-        // Reward cost per game from the genome's side: win 0, tie 0.5, loss 1. The frozen hall of famer ignores it
-        int a = fight(State::engine, State::comp);
-        State::engine->reward((1 - a) / 2.0f);
-        int b = fight(State::comp, State::engine);
-        State::engine->reward((1 + b) / 2.0f);
-        if (a == 0 && b == 0 && State::engine->equal(code, State::hall_of_fame[i])) {
-            wins += 2;
-        } else {
-            if (a == 1) wins++;
-            if (b == -1) wins++;
+        if (run_as_x(mover, board, output, State::max_runtime, mark) == State::max_runtime || place(board, output[0], mark)) {
+            result.set(turn % 2 == 0, Outcome::Forfeit);
+            return result;
+        }
+        (turn % 2 == 0 ? result.first_moves : result.second_moves)++;
+        if (won(board, mark)) {
+            result.set(turn % 2 == 0, Outcome::Win);
+            return result;
         }
     }
-    return wins;
+    return result;
 }
 
-inline int hof_cost(const void * code) {
-    return (int)(State::total_famers * 2) - hof_wins(code);
+// fight(), but recording every position and what happened into a Showcase
+inline void fight_recorded(Engine * x, Engine * o, const std::string & x_name, const std::string & o_name, Showcase & show) {
+    alignas(256) char board[256] = "         ";
+    alignas(256) char output[256] = {0};
+    show.frames.push_back(std::string(board, 9));
+    show.notes.push_back(x_name + " is X, " + o_name + " is O");
+    for (int turn = 0; turn < 9; turn++) {
+        bool x_turn = turn % 2 == 0;
+        char mark = x_turn ? 'X' : 'O';
+        const std::string & name = x_turn ? x_name : o_name, & other = x_turn ? o_name : x_name;
+        output[0] = 0;
+        size_t fires = run_as_x(x_turn ? x : o, board, output, State::max_runtime, mark);
+        unsigned char move = output[0];
+        std::string note;
+        bool over = true;
+        if (fires == State::max_runtime)
+            note = name + " hit the runtime cap and forfeits. " + other + " wins";
+        else if (place(board, move, mark))
+            note = name + " played " + std::to_string(move) + (move >= 9 ? ", off the board," : ", a taken square,") + " and forfeits. " + other + " wins";
+        else if (won(board, mark))
+            note = name + " (" + mark + ") plays " + std::to_string(move) + " and wins";
+        else if (turn == 8)
+            note = name + " (" + mark + ") plays " + std::to_string(move) + ". Draw";
+        else
+            note = name + " (" + mark + ") plays " + std::to_string(move), over = false;
+        show.frames.push_back(std::string(board, 9));
+        show.notes.push_back(note);
+        if (over)
+            return;
+    }
+}
+
+// Every tic-tac-toe test's showcase: the generation's two best play a game each as X
+inline Showcase toe_showcase(const void * first, const void * second) {
+    Showcase show;
+    show.title = "Champion vs runner-up, one game each as X";
+    show.style = "tictactoe";
+    show.width = show.height = 3;
+    State::engine->load(first);
+    State::comp->load(second);
+    fight_recorded(State::engine, State::comp, "Champion", "Runner-up", show);
+    State::engine->load(first);
+    State::comp->load(second);
+    fight_recorded(State::comp, State::engine, "Runner-up", "Champion", show);
+    return show;
+}
+
+// A genome's two games against one opponent, as X and then as O. Learning engines get each game's cost over 3:
+// 0 for a win, 1/3 for a tie, 2/3 for a loss, 1 for a forfeit
+inline GameRecord toe_pair(Engine * me, Engine * them) {
+    GameRecord r;
+    GameResult a = fight(me, them);
+    me->reward(game_cost(a.first) / 3.0f);
+    add_game(r, a.first, a.first_moves);
+    GameResult b = fight(them, me);
+    me->reward(game_cost(b.second) / 3.0f);
+    add_game(r, b.second, b.second_moves);
+    return r;
+}
+
+// The genome against every hall of famer
+inline GameRecord hof_record(const void * code) {
+    State::engine->load(code);
+    GameRecord r;
+    for (size_t i = 0; i < State::total_famers; i++) {
+        State::comp->load(State::hall_of_fame[i]);
+        r += toe_pair(State::engine, State::comp);
+    }
+    return r;
 }
 
 // Exhaustive minimax-style search: `player` is the mark under test, run
@@ -194,17 +249,18 @@ class BatchPlay {
         }
 };
 
-// hof_wins() for many genomes at once, every game advancing a turn per batch
-inline std::vector<int> hof_wins_batch(const Program * children, size_t n, BatchPlay & play) {
-    struct Game { uint32_t child, famer; bool child_first; char board[9]; int result; bool done; };
+// Every child plays every opponent twice, a game turn per batch: results[(c * k + o) * 2] has the child as X and
+// [... + 1] the child as O, both from X's side like fight()
+inline std::vector<GameResult> fight_batch(const Program * children, size_t n, const void * const * opponents, size_t k, BatchPlay & play) {
+    struct Game { uint32_t child, opp; bool child_first; char board[9]; GameResult result; bool done; };
     std::vector<Game> games;
     for (size_t c = 0; c < n; c++)
-        for (size_t f = 0; f < State::total_famers; f++)
+        for (size_t o = 0; o < k; o++)
             for (bool child_first : {true, false})
-                games.push_back({(uint32_t)c, (uint32_t)f, child_first, {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, 0, false});
+                games.push_back({(uint32_t)c, (uint32_t)o, child_first, {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, {}, false});
     for (int turn = 0; turn < 9; turn++) {
         char mark = turn % 2 == 0 ? 'X' : 'O';
-        auto mover = [&](const Game & g) { return (turn % 2 == 0) == g.child_first ? children[g.child].code : State::hall_of_fame[g.famer]; };
+        auto mover = [&](const Game & g) { return (turn % 2 == 0) == g.child_first ? children[g.child].code : opponents[g.opp]; };
         for (const Game & g : games)
             if (!g.done)
                 play.want(mover(g), g.board, mark);
@@ -214,27 +270,34 @@ inline std::vector<int> hof_wins_batch(const Program * children, size_t n, Batch
                 continue;
             const BatchPlay::Answer & a = play.get(mover(g), g.board, mark);
             if (a.fires == State::max_runtime || place(g.board, a.move, mark)) {
-                g.result = turn % 2 == 0 ? -1 : 1;
+                g.result.set(turn % 2 == 0, Outcome::Forfeit);
                 g.done = true;
+                continue;
             }
-            else if (won(g.board, mark)) {
-                g.result = turn % 2 == 0 ? 1 : -1;
+            (turn % 2 == 0 ? g.result.first_moves : g.result.second_moves)++;
+            if (won(g.board, mark)) {
+                g.result.set(turn % 2 == 0, Outcome::Win);
                 g.done = true;
             }
         }
     }
-    std::vector<int> wins(n, 0);
-    for (size_t g = 0; g < games.size(); g += 2) {
-        int a = games[g].result, b = games[g + 1].result;
-        size_t c = games[g].child;
-        if (a == 0 && b == 0 && State::engine->equal(children[c].code, State::hall_of_fame[games[g].famer]))
-            wins[c] += 2;
-        else {
-            if (a == 1) wins[c]++;
-            if (b == -1) wins[c]++;
+    std::vector<GameResult> results(games.size());
+    for (size_t g = 0; g < games.size(); g++)
+        results[g] = games[g].result;
+    return results;
+}
+
+// hof_record() for many genomes at once
+inline std::vector<GameRecord> hof_record_batch(const Program * children, size_t n, BatchPlay & play) {
+    std::vector<GameResult> results = fight_batch(children, n, State::hall_of_fame, State::total_famers, play);
+    std::vector<GameRecord> records(n);
+    for (size_t c = 0; c < n; c++)
+        for (size_t f = 0; f < State::total_famers; f++) {
+            const GameResult & as_x = results[(c * State::total_famers + f) * 2], & as_o = results[(c * State::total_famers + f) * 2 + 1];
+            add_game(records[c], as_x.first, as_x.first_moves);
+            add_game(records[c], as_o.second, as_o.second_moves);
         }
-    }
-    return wins;
+    return records;
 }
 
 // first_turn_x() + exhaustive_play() for both sides, many genomes at once, a search level per batch

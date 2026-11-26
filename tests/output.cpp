@@ -35,6 +35,39 @@ class Output : public Test {
     public:
         int output_bytes() const override { return 12; }   // "Hello World" and its terminator
 
+        // What the champion printed for each of this generation's noise inputs
+        Showcase showcase(const void * first, const void * second) const override {
+            Showcase show;
+            if (current_generation == (size_t)-1)
+                return show;
+            show.title = "Champion's output on this generation's noise inputs";
+            State::engine->load(first);
+            int correct = 0;
+            for (int t = 0; t < OUTPUT_TRIALS; t++) {
+                alignas(256) char input[256];
+                memcpy(input, noise_inputs[t], sizeof(input));
+                alignas(256) char output[256] = {0};
+                bool capped = State::engine->run(input, output, State::max_runtime) == State::max_runtime;
+                std::string text = "\"";
+                for (size_t k = 0; k < strnlen(output, 256); k++) {
+                    unsigned char c = output[k];
+                    if (c >= 0x20 && c < 0x7f)
+                        text += (char)c;
+                    else {
+                        char hex[8];
+                        snprintf(hex, sizeof hex, "\\x%02x", c);
+                        text += hex;
+                    }
+                }
+                text += "\"";
+                bool right = !capped && trial_error(output) == 0;
+                correct += right;
+                show.text += "trial " + std::to_string(t + 1) + (t + 1 < 10 ? ":  " : ": ") + (capped ? std::string("hit the runtime cap") : text + "  " + (right ? "right" : "error " + std::to_string(trial_error(output)))) + "\n";
+            }
+            show.text += std::to_string(correct) + "/" + std::to_string(OUTPUT_TRIALS) + " exactly \"Hello World\"";
+            return show;
+        }
+
         void score_batch(Program * children, size_t n) const override {
             if (!State::engine->batches())
                 return Test::score_batch(children, n);

@@ -37,6 +37,20 @@
   #board button { width: 64px; height: 64px; font-size: 28px; padding: 0; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #playnote, #runout { color: var(--muted); margin-top: 6px; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+  #showboard { display: inline-grid; gap: 0; margin: 4px 0 8px; border: 1px solid var(--line); }
+  #showboard div { width: var(--cell); height: var(--cell); display: grid; place-items: center; font-size: calc(var(--cell) * 0.6); line-height: 1; position: relative; }
+  #showboard.tictactoe { gap: 4px; border: 0; }
+  #showboard.tictactoe div { background: var(--bg); border-radius: 6px; font-weight: 600; }
+  #showboard.chess div.light { background: #ecd9b9; color: #111; }
+  #showboard.chess div.dark { background: #ae8a68; color: #111; }
+  #showboard.go { background: #dcb35c; }
+  #showboard.go div { background: linear-gradient(#222, #222) center / 100% 1px no-repeat, linear-gradient(#222, #222) center / 1px 100% no-repeat; }
+  #showboard.go div span { width: 86%; height: 86%; border-radius: 50%; z-index: 1; }
+  #showboard.go div span.black { background: radial-gradient(circle at 35% 35%, #555, #000); }
+  #showboard.go div span.white { background: radial-gradient(circle at 35% 35%, #fff, #bbb); }
+  #showboard div.moved { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #shownote { min-height: 1.4em; font-variant-numeric: tabular-nums; }
+  #showcase input[type=range] { flex: 1; min-width: 160px; }
   @media (max-width: 800px) { .split { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -64,10 +78,27 @@
     <div id="legend"><span style="--c: var(--good)">best</span><span style="--c: var(--bad)">median</span><span style="--c: #8888">10th–90th percentile</span></div>
   </section>
 
+  <section class="panel" id="showcase" hidden>
+    <h2 id="showtitle">Showcase</h2>
+    <div id="showgame">
+      <div id="showboard"></div>
+      <div id="shownote"></div>
+      <div class="row" style="margin-top: 8px">
+        <button id="showprev" title="Previous move">◀</button>
+        <button id="showplay">Pause</button>
+        <button id="shownext" title="Next move">▶</button>
+        <input id="showframe" type="range" min="0" value="0">
+        <select id="showspeed" title="Time per move"><option value="1200">slow</option><option value="600" selected>normal</option><option value="200">fast</option></select>
+        <label style="flex-direction: row; align-items: center; gap: 5px"><input id="showfollow" type="checkbox" checked> follow the latest generation</label>
+      </div>
+    </div>
+    <pre id="showtext"></pre>
+  </section>
+
   <section class="split">
     <div class="panel">
       <h2>Top 10</h2>
-      <table><thead><tr><th>#</th><th>Score</th><th>Size</th></tr></thead><tbody id="top"></tbody></table>
+      <table><thead id="tophead"></thead><tbody id="top"></tbody></table>
       <p id="display"></p>
     </div>
     <div class="panel">
@@ -117,6 +148,7 @@ async function listAncestors() {
 async function start() {
   rows = []; leaders = []; selected = 0; lastGeneration = -1;
   testName = "";
+  show = null; latestShowcase = -1; clearTimeout(showTimer); $("showcase").hidden = true;
   const params = {};
   for (const id of ["engine", "evolver", "test", "children", "famers", "randomness", "runtime", "seed", "generations"]) params[id] = $(id).value;
   const file = $("ancestor").value === "upload" ? $("upload").files[0] : undefined;
@@ -135,6 +167,8 @@ async function poll() {
     $("status").textContent = `${s.message} · generation ${s.generation} · ${s.seconds.toFixed(2)} s/gen · seed ${s.seed}`;
     $("display").textContent = s.display;
     if (s.test && s.test !== testName) { testName = s.test; renderPlay(); }
+    latestShowcase = s.showcase;
+    maybeLoadShowcase();
     if (s.generation !== lastGeneration) {
       lastGeneration = s.generation;
       renderTop();
@@ -147,8 +181,12 @@ async function poll() {
   setTimeout(poll, 500);
 }
 
+// Game tests also show each genome's record against the hall of fame: won, tied, lost, forfeited, and its legal moves
 function renderTop() {
-  $("top").innerHTML = leaders.map((t, i) => `<tr data-i="${i}" class="${i === selected ? "selected" : ""}"><td>${i + 1}</td><td>${t.score.toLocaleString()}</td><td>${t.size.toLocaleString()}</td></tr>`).join("");
+  const games = leaders.some(t => t.won + t.tied + t.lost + t.forfeited > 0);
+  $("tophead").innerHTML = `<tr><th>#</th><th>Score</th><th>Size</th>${games ? `<th title="won">W</th><th title="tied">T</th><th title="lost">L</th><th title="forfeited: its own illegal move or the runtime cap">F</th><th title="legal moves made">Moves</th>` : ""}</tr>`;
+  $("top").innerHTML = leaders.map((t, i) => `<tr data-i="${i}" class="${i === selected ? "selected" : ""}"><td>${i + 1}</td><td>${t.score.toLocaleString()}</td><td>${t.size.toLocaleString()}</td>` +
+    (games ? `<td>${t.won}</td><td>${t.tied}</td><td>${t.lost}</td><td>${t.forfeited}</td><td>${t.moves.toLocaleString()}</td>` : "") + `</tr>`).join("");
   for (const tr of $("top").children) tr.onclick = () => { selected = +tr.dataset.i; renderTop(); renderPlay(); loadGenome(); };
 }
 
@@ -208,6 +246,87 @@ async function machineMove() {
   drawBoard();
   if (!check()) $("playnote").textContent = `Genome played ${r.move}. Your move.`;
 }
+
+// Showcase: the latest generation's Test::showcase(). A board game plays out move by move and, when following, the next
+// generation's game loads once this one has finished, so a fast run doesn't restart the game every half second
+let show = null, showAt = 0, showPlaying = true, showTimer = 0, showLoading = false, latestShowcase = -1, showEnded = 0;
+const chessPieces = { K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+
+function showIsGame() { return show && show.width > 0 && show.frames.length > 0; }
+
+async function maybeLoadShowcase() {
+  if (showLoading || latestShowcase < 0 || (show && show.generation === latestShowcase)) return;
+  // Keep watching the current game until it ends (and has sat on its last move a moment), unless not following
+  if (showIsGame() && (!$("showfollow").checked || showAt < show.frames.length - 1 || Date.now() - showEnded < 1500)) return;
+  showLoading = true;
+  try {
+    const s = await api("/api/showcase");
+    if (!s.title && !s.text && !s.frames.length) { show = s; $("showcase").hidden = true; return; }
+    show = s; showAt = 0; showEnded = 0;
+    $("showcase").hidden = false;
+    $("showtitle").textContent = `${s.title} · generation ${s.generation}`;
+    $("showgame").hidden = !showIsGame();
+    $("showtext").hidden = showIsGame();
+    $("showtext").textContent = s.text;
+    if (showIsGame()) {
+      $("showframe").max = s.frames.length - 1;
+      const cell = s.style === "tictactoe" ? 56 : s.style === "chess" ? 44 : Math.max(18, Math.min(34, Math.floor(560 / Math.max(s.width, s.height))));
+      $("showboard").className = s.style;
+      $("showboard").style.setProperty("--cell", cell + "px");
+      $("showboard").style.gridTemplateColumns = `repeat(${s.width}, var(--cell))`;
+      $("showboard").innerHTML = "<div></div>".repeat(s.width * s.height);
+      drawShowcase();
+      schedule();
+    }
+  } finally {
+    showLoading = false;
+  }
+}
+
+function drawShowcase() {
+  if (!showIsGame()) return;
+  const frame = show.frames[showAt], before = showAt ? show.frames[showAt - 1] : frame, cells = $("showboard").children;
+  for (let i = 0; i < cells.length; i++) {
+    const c = frame[i] || " ", cell = cells[i], x = i % show.width, y = Math.floor(i / show.width);
+    cell.className = (show.style === "chess" ? ((x + y) % 2 ? "dark" : "light") : "") + (c !== before[i] ? " moved" : "");
+    if (show.style === "go")
+      cell.innerHTML = c === "X" ? `<span class="black"></span>` : c === "O" ? `<span class="white"></span>` : "";
+    else
+      cell.textContent = show.style === "chess" ? (chessPieces[c] || "") : c.trim();
+  }
+  $("shownote").textContent = `${showAt}/${show.frames.length - 1}  ${show.notes[showAt] || ""}`;
+  $("showframe").value = showAt;
+  $("showplay").textContent = showPlaying && showAt < show.frames.length - 1 ? "Pause" : "Play";
+}
+
+function schedule() {
+  clearTimeout(showTimer);
+  if (!showIsGame()) return;
+  if (showPlaying && showAt < show.frames.length - 1)
+    showTimer = setTimeout(() => { showAt++; drawShowcase(); schedule(); }, +$("showspeed").value);
+  else if (!showEnded) {
+    showEnded = Date.now();
+    showTimer = setTimeout(maybeLoadShowcase, 1600);
+  }
+}
+
+function stepShowcase(to) {
+  if (!showIsGame()) return;
+  showAt = Math.max(0, Math.min(show.frames.length - 1, to));
+  showEnded = 0;
+  drawShowcase();
+  schedule();
+}
+
+$("showprev").onclick = () => { showPlaying = false; stepShowcase(showAt - 1); };
+$("shownext").onclick = () => { showPlaying = false; stepShowcase(showAt + 1); };
+$("showframe").oninput = () => { showPlaying = false; stepShowcase(+$("showframe").value); };
+$("showplay").onclick = () => {
+  if (!showIsGame()) return;
+  showPlaying = !(showPlaying && showAt < show.frames.length - 1);
+  stepShowcase(showPlaying && showAt >= show.frames.length - 1 ? 0 : showAt);
+};
+$("showfollow").onchange = () => maybeLoadShowcase();
 
 // Chart: rows are [generation, score at percentiles 100..0]; log scale since penalties dwarf real scores
 function draw() {

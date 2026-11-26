@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <cstring>
+#include <algorithm>
 
 void * last_code = NULL;
 
@@ -30,15 +31,27 @@ bool cli_interpret() {
             break;
         }
     }
+    bool hall = State::test->plays_hall();
     if (repeat)
-        State::repetitions++;
+        // Hall-of-fame runs never give up, so repetitions only keeps driving mutation; it stops where clamped_sub() floors
+        State::repetitions = hall ? std::min(State::repetitions + 1, State::def_rand) : State::repetitions + 1;
     else if (State::total_famers) {
         int last = State::total_famers - 1;
         void * save = State::hall_of_fame[last];
+        State::repetitions = 0;   // before survivors(): Above_Average keeps more of them the fewer repetitions there are
+        // The survivors' scores were against the old hall: swap the oldest famer's games for the new champion's.
+        // Before copy_into(), which overwrites the famer being dropped
+        size_t keep = hall ? std::min(State::evolver->survivors(), State::total_creatures) : 0;
+        if (hall && !State::engine->learns())
+            State::test->hall_changed(State::children[0].code, save, State::children, keep);
         std::memmove(State::hall_of_fame + 1, State::hall_of_fame, last * sizeof(void *));
         State::hall_of_fame[0] = save;
         State::engine->copy_into(State::children[0].code, State::hall_of_fame[0]);
-        State::repetitions = 0;
+        // A learning genome's games depend on every game before them, so they can't be swapped one famer at a time
+        if (hall && State::engine->learns())
+            parallel_score(0, keep);
+        if (hall)
+            std::stable_sort(State::children, State::children + keep, Evolver::compare_ratings);
     }
 
     static double last = 0;
@@ -46,10 +59,17 @@ bool cli_interpret() {
     double time_taken = (clock() - last) / CLOCKS_PER_SEC;
     last = clock();
     average = (average * (State::runs - 1) + time_taken) / State::runs;
-    printf("Winner of generation %zu won with a score of %zu, size %zu, (%zu previously wins) (seed is %zu). Time used %lf (average is %lf).\n", 
-        State::runs, State::children[0].score, State::engine->size(State::children[0].code), State::repetitions, State::seed, time_taken, average
+    const GameRecord & games = State::children[0].games;
+    std::string record = games.won + games.tied + games.lost + games.forfeited ?
+        " (" + std::to_string(games.won) + " won, " + std::to_string(games.tied) + " tied, " + std::to_string(games.lost) + " lost, " +
+        std::to_string(games.forfeited) + " forfeited)" : "";
+    printf("Winner of generation %zu won with a score of %zu%s, size %zu, (%zu previously wins) (seed is %zu). Time used %lf (average is %lf).\n",
+        State::runs, State::children[0].score, record.c_str(), State::engine->size(State::children[0].code), State::repetitions, State::seed, time_taken, average
     );
 
+    // A hall-of-fame test has no finished state: whatever's best only has to beat the champions so far
+    if (hall)
+        return true;
     if (State::children[0].score == 0) {
         puts("Solved");
         return false;

@@ -2,6 +2,8 @@
 // so they carry across every run() of one score() and are dropped at the next load()
 class Baldwinian : public Brain {
     public:
+        bool learns() const override { return true; }
+
         // Hall of famers run like inference: no learning, no write-back. Checked by pointer so every caller (opponents, display, GUI) is covered
         void load(const void * code) override {
             void ** fame = State::hall_of_fame;

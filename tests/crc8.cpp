@@ -64,6 +64,34 @@ class Crc8 : public Test {
 
         int output_bytes() const override { return 1; }
 
+        // The champion's checksum for each of this generation's inputs
+        Showcase showcase(const void * first, const void * second) const override {
+            Showcase show;
+            if (current_generation == (size_t)-1 || !inputs[0])
+                return show;
+            show.title = "Champion on this generation's CRC-8 inputs";
+            State::engine->load(first);
+            int correct = 0;
+            for (int i = 0; i < NUM_TRIES; i++) {
+                alignas(256) char output[256] = {0};
+                alignas(256) char input[256];
+                memcpy(input, inputs[i], 256);
+                bool capped = State::engine->run(input, output, State::max_runtime) == State::max_runtime;
+                char line[160];
+                int at = snprintf(line, sizeof line, "trial %d: %3zu bytes, starting", i + 1, strlen(inputs[i]));
+                for (int k = 0; k < 6 && inputs[i][k]; k++)
+                    at += snprintf(line + at, sizeof line - at, " %02x", (unsigned char)inputs[i][k]);
+                if (capped)
+                    snprintf(line + at, sizeof line - at, "...  expected %02x, hit the runtime cap\n", (unsigned char)expect[i][0]);
+                else
+                    snprintf(line + at, sizeof line - at, "...  expected %02x, got %02x  %s\n", (unsigned char)expect[i][0], (unsigned char)output[0], output[0] == expect[i][0] ? "right" : "wrong");
+                correct += !capped && output[0] == expect[i][0];
+                show.text += line;
+            }
+            show.text += std::to_string(correct) + "/" + std::to_string(NUM_TRIES) + " right";
+            return show;
+        }
+
         void score_batch(Program * children, size_t n) const override {
             if (!State::engine->batches())
                 return Test::score_batch(children, n);

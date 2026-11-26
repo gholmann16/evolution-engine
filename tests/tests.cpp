@@ -4,6 +4,8 @@
 #include "tic_off.cpp"
 #include "tictactoe.cpp"
 #include "tournament_toe.cpp"
+#include "chess.hpp"
+#include "go.hpp"
 #include "add.cpp"
 
 Test * tests[] = {
@@ -12,6 +14,8 @@ Test * tests[] = {
     new Tic_Off(),
     new TicTacToe(),
     new Tournament_Toe(),
+    new Board_Off<Chess>(),
+    new Board_Off<Go>(),
     new Add(),
 };
 
@@ -21,6 +25,8 @@ const char * test_names[] = {
     "Tic_Off",
     "TicTacToe",
     "Tournament_Toe",
+    "Chess_Off",
+    "Go_Off",
     "Add",
 };
 

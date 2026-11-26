@@ -125,7 +125,7 @@ class Lockstep {
             Lockstep * ls = active;
             Fiber & f = *ls->fibers[(size_t)index];
             Program & child = ls->children[(size_t)index];
-            child.score = ls->test->score(child.code);
+            ls->test->score_into(child);
             f.done = true;
             fiber_switch(&f.sp, ls->home);
         }
@@ -306,6 +306,9 @@ class LearningGPU : public Base {
         };
         Lockstep * lockstep = nullptr;
         bool tried = false;
+    public:
+        bool learns() const override { return true; }
+    private:
         std::vector<Loaded> loads;
         const Lockstep * loads_for = nullptr;
         uint64_t loads_epoch = 0;

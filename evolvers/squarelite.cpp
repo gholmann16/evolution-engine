@@ -17,6 +17,10 @@ class Squarelite : public Evolver {
             Standard::score_all(square, State::total_creatures);
         }
 
+        size_t survivors() const {
+            return (size_t)sqrt(State::total_creatures);
+        }
+
         void sort() const {
             std::sort(State::children, State::children + State::total_creatures, compare_ratings);
             // Get winning pool, shoot for diversity
@@ -40,6 +44,7 @@ class Squarelite : public Evolver {
             }
             while (found < square) {
                 State::children[found].score = State::children[0].score;
+                State::children[found].games = State::children[0].games;
                 State::engine->copy_into(State::children[0].code, State::children[found].code);
                 found++;
             }

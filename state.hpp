@@ -1,14 +1,23 @@
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 #include <memory>
 #include <map>
 #include <string>
+#include <vector>
 
 class Test;
+
+// The games behind a game test's score: wins, ties, losses, forfeits (lost to the genome's own illegal move or runtime
+// cap), and how many legal moves it made in them. All 0 for tests that aren't games
+struct GameRecord {
+    uint32_t won = 0, tied = 0, lost = 0, forfeited = 0, moves = 0;
+};
 
 struct Program {
     void * code;
     size_t score;
+    GameRecord games;
 };
 
 // One run of a batch, with its own genome. Like run(): fires comes back capped at max, and output is left untouched when capped
@@ -65,6 +74,9 @@ public:
     virtual bool batches() const { return false; }
     virtual void batch_begin() {}
     virtual void run_batch(BatchRun * runs, size_t n) {}
+    // Engines whose genome learns while it's scored (Baldwinian, Lamarckian), so a game's result depends on the games
+    // played before it, and the same two genomes don't always play the same game
+    virtual bool learns() const { return false; }
     // Engines that score many children at once by stepping every child's test together (BaldwinianGPU, LamarckianGPU).
     // False leaves the test to score them one by one
     virtual bool score_together(const Test * test, Program * children, size_t n) { return false; }
@@ -107,6 +119,18 @@ void parallel_score(size_t begin, size_t total);
 // wrong, so this floors instead of wrapping either way.
 inline size_t clamped_sub(size_t a, size_t b) { return a > b ? a - b : 1; }
 
+// What the web UI shows of a generation: a game between its two best genomes, or the champion's answers on the
+// generation's trials. Board games set width/height and push one frame per position; anything else fills text
+struct Showcase {
+    std::string title;
+    // How the UI draws a board's cells: "tictactoe" (X/O), "chess" (KQRBNP white, kqrbnp black), "go" (X black, O white)
+    std::string style;
+    int width = 0, height = 0;
+    std::vector<std::string> frames;   // width * height cells each, row by row, ' ' for empty
+    std::vector<std::string> notes;    // one per frame, what just happened
+    std::string text;                  // no board: shown as is
+};
+
 class Test {
 public:
     virtual ~Test() = default;
@@ -114,10 +138,24 @@ public:
     virtual size_t score(const void * code) const = 0;
     // explains more in depth how a given genome did, e.g. how many times did it do a perfect job
     virtual std::string display(const void * code) const { return ""; }
+    // A look at the generation for the web UI, see Showcase. `first` and `second` are copies of the two best
+    // distinct genomes, safe for learning engines to change. Tests opt in; the default shows nothing.
+    // Runs right after a generation is scored, before display(), so per-generation trials are still the ones scored
+    virtual Showcase showcase(const void * first, const void * second) const { return {}; }
     // How many leading output bytes score() reads, so engines can tell which outputs matter
     virtual int output_bytes() const { return 256; }
+    // Scores one child: its score, and anything else a test keeps about it (game tests fill Program::games).
+    // Every scoring path goes through this or score_batch()
+    virtual void score_into(Program & child) const { child.score = score(child.code); }
     // Scores n children at once. Tests override it to hand batching engines every child's runs together
     virtual void score_batch(Program * children, size_t n) const;
+    // Tests scored by games against the hall of fame. Their scores move whenever the hall does, so the runner keeps the
+    // surviving elites' scores current (hall_changed()), and these runs never end as solved or stuck
+    virtual bool plays_hall() const { return false; }
+    // The hall of fame is about to swap `removed` out for `added`: bring the n survivors' scores and games up to date,
+    // as if they'd been scored against the new hall. Only called for engines that don't learn (their games always end
+    // the same way); learning engines' survivors are scored again from scratch instead
+    virtual void hall_changed(const void * added, const void * removed, Program * survivors, size_t n) const {}
 };
 
 extern Test * tests[];
@@ -138,6 +176,8 @@ public:
     virtual void score_all() const = 0;
     // Decides which genomes "win" in a given generation, processing both randomness and diversity
     virtual void sort() const = 0;
+    // How many of the sorted population the next evolve() keeps unchanged
+    virtual size_t survivors() const = 0;
 };
 
 extern Evolver * evolvers[];
@@ -182,5 +222,5 @@ inline void Test::score_batch(Program * children, size_t n) const {
     if (State::engine->score_together(this, children, n))
         return;
     for (size_t i = 0; i < n; i++)
-        children[i].score = score(children[i].code);
+        score_into(children[i]);
 }

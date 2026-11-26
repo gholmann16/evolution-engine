@@ -20,6 +20,30 @@ class Add : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        // The champion's answer to each of the sums this generation was scored on
+        Showcase showcase(const void * first, const void * second) const override {
+            Showcase show;
+            if (current_generation == (size_t)-1)
+                return show;
+            show.title = "Champion on this generation's sums";
+            State::engine->load(first);
+            int correct = 0;
+            for (int i = 0; i < 10; i++) {
+                alignas(256) char output[256] = {0};
+                bool capped = State::engine->run(inputs[i].data, output, State::max_runtime) == State::max_runtime;
+                unsigned a = (unsigned char)inputs[i].data[0], b = (unsigned char)inputs[i].data[1], got = (unsigned char)output[0];
+                char line[96];
+                if (capped)
+                    snprintf(line, sizeof line, "%3u + %3u = %3u   hit the runtime cap\n", a, b, sum[i]);
+                else
+                    snprintf(line, sizeof line, "%3u + %3u = %3u   got %3u  %s\n", a, b, sum[i], got, got == sum[i] ? "right" : "wrong");
+                correct += !capped && got == sum[i];
+                show.text += line;
+            }
+            show.text += std::to_string(correct) + "/10 right (sums wrap at 256)";
+            return show;
+        }
+
         void score_batch(Program * children, size_t n) const override {
             if (!State::engine->batches())
                 return Test::score_batch(children, n);

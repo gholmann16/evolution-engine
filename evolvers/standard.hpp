@@ -148,7 +148,7 @@ namespace Standard {
         // threads could race rebuilding them (Crc8 even free()s and
         // re-mallocs, so a race there is a real double-free hazard, not just
         // stale data).
-        State::children[mod].score = State::test->score(State::children[mod].code);
+        State::test->score_into(State::children[mod]);
         if (State::verbose)
             printf("%zu\t", State::children[mod].score);
 

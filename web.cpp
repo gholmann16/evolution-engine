@@ -24,13 +24,15 @@ bool cli_interpret();   // runner.cpp: hall of fame, repeat count, stop when sol
 void populate(const void * ancestor);
 
 namespace {
-    struct Top { std::string code; size_t score, size; };
+    struct Top { std::string code; size_t score, size; GameRecord games; };
 
     std::mutex lock;   // guards everything below until the next blank line
     std::string message = "idle";
     std::vector<std::vector<size_t>> history;   // generation, then the population's score at percentiles 100..0
     std::vector<Top> top;
     std::string champion_display;
+    Showcase showcase_now;         // the latest generation's Test::showcase()
+    size_t showcase_generation = 0;
     int engine_id = -1, test_id = -1;
     double seconds = 0;
 
@@ -45,14 +47,26 @@ namespace {
             row.push_back(State::children[p * (State::total_creatures - 1) / 100].score);
         std::vector<Top> best;
         for (size_t i = 0; i < std::min<size_t>(10, State::total_creatures); i++)
-            best.push_back({*static_cast<std::string *>(State::children[i].code), State::children[i].score, State::engine->size(State::children[i].code)});
-        std::string copy = best[0].code;   // a copy, so learning engines can't write back into the real champion
+            best.push_back({*static_cast<std::string *>(State::children[i].code), State::children[i].score, State::engine->size(State::children[i].code), State::children[i].games});
+        // Copies, so learning engines can't write back into the real genomes. The runner-up is the best genome that
+        // isn't the champion again, so a showcase game isn't a mirror match whenever one can be avoided
+        size_t runner_up = State::total_creatures > 1 ? 1 : 0;
+        for (size_t i = 1; i < std::min<size_t>(State::total_creatures, 100); i++)
+            if (!State::engine->equal(State::children[0].code, State::children[i].code)) {
+                runner_up = i;
+                break;
+            }
+        std::string copy = best[0].code, second = *static_cast<std::string *>(State::children[runner_up].code);
+        Showcase show = State::test->showcase(&copy, &second);   // before display(): it may move on to the next generation's trials
+        copy = best[0].code;
         std::string shown = State::test->display(&copy);
         std::lock_guard<std::mutex> hold(lock);
         if (State::runs)
             history.push_back(row);
         top = std::move(best);
         champion_display = shown;
+        showcase_now = std::move(show);
+        showcase_generation = State::runs;
         seconds = took;
     }
 
@@ -250,6 +264,8 @@ namespace {
                 history.clear();
                 top.clear();
                 champion_display.clear();
+                showcase_now = Showcase();
+                showcase_generation = 0;
                 engine_id = engine;
                 test_id = test;
                 message = "running";
@@ -281,10 +297,21 @@ namespace {
             }
             std::string best = "[";
             for (size_t i = 0; i < top.size(); i++)
-                best += (i ? "," : "") + std::string("{\"score\":") + std::to_string(top[i].score) + ",\"size\":" + std::to_string(top[i].size) + "}";
+                best += (i ? "," : "") + std::string("{\"score\":") + std::to_string(top[i].score) + ",\"size\":" + std::to_string(top[i].size) +
+                        ",\"won\":" + std::to_string(top[i].games.won) + ",\"tied\":" + std::to_string(top[i].games.tied) +
+                        ",\"lost\":" + std::to_string(top[i].games.lost) + ",\"forfeited\":" + std::to_string(top[i].games.forfeited) +
+                        ",\"moves\":" + std::to_string(top[i].games.moves) + "}";
             return "{\"running\":" + std::string(running ? "true" : "false") + ",\"message\":" + quote(message) +
                    ",\"generation\":" + std::to_string(history.empty() ? 0 : history.back()[0]) + ",\"seconds\":" + std::to_string(seconds) +
-                   ",\"seed\":" + std::to_string(State::seed) + ",\"test\":" + quote(test_id < 0 ? "" : test_names[test_id]) + ",\"display\":" + quote(champion_display) + ",\"rows\":" + rows + "],\"top\":" + best + "]}";
+                   ",\"seed\":" + std::to_string(State::seed) + ",\"test\":" + quote(test_id < 0 ? "" : test_names[test_id]) + ",\"display\":" + quote(champion_display) + ",\"showcase\":" + std::to_string(showcase_generation) + ",\"rows\":" + rows + "],\"top\":" + best + "]}";
+        }
+        if (path == "/api/showcase") {
+            std::lock_guard<std::mutex> hold(lock);
+            const Showcase & s = showcase_now;
+            return "{\"generation\":" + std::to_string(showcase_generation) + ",\"title\":" + quote(s.title) + ",\"style\":" + quote(s.style) +
+                   ",\"width\":" + std::to_string(s.width) + ",\"height\":" + std::to_string(s.height) +
+                   ",\"frames\":" + names(s.frames, (int)s.frames.size()) + ",\"notes\":" + names(s.notes, (int)s.notes.size()) +
+                   ",\"text\":" + quote(s.text) + "}";
         }
         if (path == "/api/genome") {
             size_t i = number(query, "i", 0);

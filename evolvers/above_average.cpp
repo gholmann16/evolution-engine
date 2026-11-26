@@ -7,8 +7,10 @@ class Above_Average : public Evolver {
         // shrank half as fast as this one, so as repetitions grew, a
         // widening range of indices got freshly mutated code paired with a
         // stale, pre-mutation score until repetitions reset to 0.
+        // At least 1: past enough repetitions the subtraction would wrap, or reach 0 and divide by it in Standard::evolve()
         static size_t elite_cutoff() {
-            return State::total_creatures / 2 - State::repetitions * State::total_creatures / clamped_sub(State::def_rand, 50);
+            size_t shrink = State::repetitions * State::total_creatures / clamped_sub(State::def_rand, 50);
+            return std::max<size_t>(1, clamped_sub(State::total_creatures / 2, shrink));
         }
     public:
         void evolve() const {
@@ -17,6 +19,10 @@ class Above_Average : public Evolver {
 
         void score_all() const {
             Standard::score_all(elite_cutoff(), State::total_creatures);
+        }
+
+        size_t survivors() const {
+            return elite_cutoff();
         }
 
         void sort() const {

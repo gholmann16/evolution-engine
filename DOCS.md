@@ -7,7 +7,7 @@ Everything lives behind three abstract interfaces and one global mutable state, 
 - [Program](#program) the structure used to transport data
 - [Engines](#engines) — Brainfuck, JitFuck, Skipfuck, Network, Baldwinian, Lamarckian, Guided, Jev, NetworkGPU, BaldwinianGPU, LamarckianGPU
 - [Evolvers](#evolvers) — Squarelite, Above_Average, Top_10_Percent
-- [Tests](#tests) — Crc8, Output, Tic_Off, TicTacToe, Add
+- [Tests](#tests) — Crc8, Output, Tic_Off, TicTacToe, Chess_Off, Go_Off, Add
 - [Output files](#output-files) — `data.txt`, `graph.txt`
 - [Other files in the tree](#other-files-in-the-tree) — `sucrisc/`, `loader.bf`, `main.c`, `tester.cpp`, `crcbf.h`, stray artifacts
 - [Known quirks / rough edges](#known-quirks--rough-edges)
@@ -70,8 +70,19 @@ class Test {
     virtual size_t score(const void * code) const = 0;
     // explains more in depth how a given genome did, e.g. how many times did it do a perfect job
     virtual std::string display(const void * code) const { return ""; }
+    // a look at the generation for the web UI: a game between its two best, or the champion on this generation's trials
+    virtual Showcase showcase(const void * first, const void * second) const { return {}; }
 };
 ```
+
+#### Showcases
+
+After every generation the web UI calls `showcase()` with copies of the champion and the runner-up (the best genome that isn't `equal()` to the champion). It calls it before `display()`, so per-generation trials are still the ones that generation was scored on. Tests opt in, and the default shows nothing. A `Showcase` is one of two kinds:
+
+- **A game.** Set `width`/`height` and `style`, then push one frame per position (`width × height` cells, row by row, `' '` for empty) with a note saying what just happened. The UI plays it move by move with pause, step, and scrub controls. With "follow the latest generation" on, it moves to the newest game only after the current one finishes, so a fast run doesn't keep restarting it. `style` sets how cells are drawn: `tictactoe` (X/O), `chess` (`KQRBNP` white, `kqrbnp` black, drawn as pieces on a checkered board), or `go` (`X` black and `O` white stones on a grid of any size).
+- **Text.** Fill `text`, which is shown as is. Add, Output, and Crc8 use this to show the champion's answer on each of the generation's trials.
+
+Every tic-tac-toe test shows the champion and the runner-up playing one game each as X (`toe_showcase()` in `tictactoe_common.hpp`). `Chess_Off` and `Go_Off` do the same as White and as Black (`Board_Off::showcase()`).
 
 ### `Evolver` => defines how selection works
 
@@ -224,11 +235,32 @@ Evolve a program that prints the literal string `"Hello World"`, regardless of i
 
 ### `Tic_Off`
 
-"1 v 1 tic-tac-toe," co-evolutionary: a candidate genome plays concrete games against every genome currently in the hall of fame, once as first player (X) and once as second (O). Score is a simple win/loss tally against the current hall-of-fame roster. 
+"1 v 1 tic-tac-toe," co-evolutionary: a candidate genome plays every genome currently in the hall of fame, once as first player (X) and once as second (O). Each game is an `Outcome`: `Win`, `Tie`, `Loss`, or `Forfeit`. A forfeit is losing to your own illegal move or the runtime cap, and it costs more than being beaten, so a genome should always play on rather than give up. Its opponent gets a normal win. The genome's games add up to a `GameRecord`: won, tied, lost, forfeited, and how many legal moves it made. `Program::games` keeps it, and the web UI's top 10 and the CLI's winner line show it. The score (`hof_score()` in `tests/hall_of_fame.hpp`) has three tiers, each outweighing everything below it:
+
+1. game cost: win 0, tie 1, loss 2, forfeit 3
+2. how far short of the most possible legal moves the genome fell, so staying legal longer wins ties in the record
+3. size
+
+`Tournament_Toe` and the chess and Go tests are scored the same way (Tournament_Toe adds its exhaustive search).
+
+**Hall-of-fame tests never finish** (`Test::plays_hall()`). There's no solved score, and no giving up when the champion stops changing. They run until stopped or `-x` runs out.
+
+**Survivors are kept up to date as the hall changes.** When a new champion joins the hall and the oldest drops out, each elite that survives into the next generation (`Evolver::survivors()`) replays its two games against the dropped genome, which are subtracted, and its two games against the new champion, which are added (`Test::hall_changed()`). Four games per survivor instead of a full re-score, with exactly the same result, because two fixed genomes always play the same game. Engines that learn while scored (`Engine::learns()`: Baldwinian, Lamarckian and their GPU versions) don't play the same game twice, so their survivors are scored again from scratch instead.
 
 ### `TicTacToe`
 
 A stricter, roster-independent variant: instead of playing concrete games, it recursively and exhaustively searches **every possible** opponent response line from both the first-move and second-move perspective, weighting a loss by how many possible games that branch represented. Score is `0` only if the candidate provably never loses on any line, playing either side. Because tic tac toe is such a simple game, this genuinely isn't even that expensive.
+
+### `Chess_Off` / `Go_Off`
+
+`Tic_Off` for chess and 9x9 Go, through the generic `Board_Off<G>` in `tests/hall_of_fame.hpp` (a game is a struct with `view()`, `play()` and `frame()`; see `tests/chess.hpp` and `tests/go.hpp`). Scoring, solving and the hall of fame work exactly as in `Tic_Off`. One engine run per move, and the input is always from the mover's side.
+
+- **Chess:** bytes 0-63 are the board (the mover's pieces `KQRBNP`, the opponent's `kqrbnp`, the mover's back rank first). `output[0]` is the square to move from and `output[1]` the square to move to, on that same board. Anything that isn't a legal move forfeits, like an illegal tic-tac-toe move, so a genome has to learn the rules before it can play. Promotions are always to a queen. Every draw counts as a loss for both sides (`Chess::DRAWS_LOSE`), so playing for a draw never pays. Draws follow the real rules: stalemate, threefold repetition, the 50-move rule, and too little material for either side to mate (bare kings, a lone minor piece, or bishops all on one color). A 500-ply limit is only a safety net and also counts as a draw.
+- **Go:** bytes 0-80 are the board (`X` the mover's stones, `O` the opponent's). `output[0]` is the point to play, or 81 to pass. Anything else, an occupied point, suicide, or retaking a ko at once forfeits. The game ends after two passes in a row or 200 plies, and is scored by area with 7.5 komi, so there are no draws.
+
+`ancestors/go_center_first.txt` is a starting genome for the network engines (generator: `ancestors/generators/go_center_first.py`). It plays the first empty point outward from the center and passes when none is left, but it will fill its own eyes (suicide). `ancestors/chess_pawns_knights.txt` is the chess starting genome for the network engines. It plays the first move it finds among pawn captures, one-square pawn pushes, then knight moves, reading each off the board (468 candidate moves, about 23,400 synapses, about 50,000 fires per move). It plays legal chess until it's in check, its move is pinned, or it runs out of pawn and knight moves; against itself that's about 25 moves a side. Its generator is `ancestors/generators/chess_pawns_knights.py`: each candidate move is a neuron wired to the input bits that must be on or off, higher-priority moves inhibit lower ones, and outputs pass through relays that ignore the single stray spike every candidate fires before the inhibition takes hold.
+
+Engines that batch (Network, NetworkGPU) play every child's hall-of-fame games together, a move per batch (`board_hof_batch()`), with the same results as playing them one by one.
 
 ### `Add`
 

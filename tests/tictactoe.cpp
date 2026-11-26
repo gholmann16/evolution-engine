@@ -4,6 +4,10 @@ class TicTacToe : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        Showcase showcase(const void * first, const void * second) const override {
+            return toe_showcase(first, second);
+        }
+
         void score_batch(Program * children, size_t n) const override {
             if (!State::engine->batches())
                 return Test::score_batch(children, n);
