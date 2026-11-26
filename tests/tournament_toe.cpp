@@ -29,6 +29,10 @@ class Tournament_Toe : public Test {
             return toe_showcase(first, second);
         }
 
+        uint64_t fingerprint(const void * code) const override {
+            return toe_fingerprint(code);
+        }
+
         void score_into(Program & child) const override {
             child.games = hof_record(child.code);
             child.score = with_search(record_cost(child.games), child.code);

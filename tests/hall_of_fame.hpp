@@ -1,5 +1,6 @@
 #pragma once
 #include <state.hpp>
+#include "fingerprint.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -268,6 +269,14 @@ class Board_Off : public Test {
 
         std::string display(const void * code) const override {
             return record_str(board_hof_record<G>(code));
+        }
+
+        // Every move of a game against itself
+        uint64_t fingerprint(const void * code) const override {
+            Hashing h(State::engine, G::OUTPUT_BYTES);
+            h.load(code);
+            board_game<G>(&h, &h);
+            return h.hash;
         }
 
         Showcase showcase(const void * first, const void * second) const override {

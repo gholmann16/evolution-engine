@@ -30,6 +30,7 @@ namespace {
     std::string message = "idle";
     std::vector<std::vector<size_t>> history;   // generation, then the population's score at percentiles 100..0
     std::vector<Top> top;
+    std::vector<State::Famer> hall;   // the hall of fame, newest first
     std::string champion_display;
     Showcase showcase_now;         // the latest generation's Test::showcase()
     size_t showcase_generation = 0;
@@ -64,6 +65,7 @@ namespace {
         if (State::runs)
             history.push_back(row);
         top = std::move(best);
+        hall = State::hall_info;
         champion_display = shown;
         showcase_now = std::move(show);
         showcase_generation = State::runs;
@@ -259,10 +261,12 @@ namespace {
             State::max_runtime = std::max<size_t>(1, number(query, "runtime", State::max_runtime));
             State::max_executions = number(query, "generations", 0) ? number(query, "generations", 0) : (size_t)-1;
             State::seed = number(query, "seed", 0) ? number(query, "seed", 0) : (size_t)time(nullptr);
+            State::behavior_hall = number(query, "behavior", 0) != 0;
             {
                 std::lock_guard<std::mutex> hold(lock);
                 history.clear();
                 top.clear();
+                hall.clear();
                 champion_display.clear();
                 showcase_now = Showcase();
                 showcase_generation = 0;
@@ -295,6 +299,15 @@ namespace {
                     rows += (k ? "," : "") + std::to_string(row[k]);
                 rows += "]";
             }
+            std::string famers = "[";
+            for (size_t i = 0; i < hall.size(); i++) {
+                const State::Famer & f = hall[i];
+                famers += (i ? "," : "") + std::string("{\"generation\":") + std::to_string(f.generation) + ",\"ancestor\":" + (f.ancestor ? "true" : "false") +
+                          ",\"score\":" + std::to_string(f.score) + ",\"size\":" + std::to_string(f.size) + ",\"won\":" + std::to_string(f.games.won) +
+                          ",\"tied\":" + std::to_string(f.games.tied) + ",\"lost\":" + std::to_string(f.games.lost) +
+                          ",\"forfeited\":" + std::to_string(f.games.forfeited) + ",\"moves\":" + std::to_string(f.games.moves) + "}";
+            }
+            famers += "]";
             std::string best = "[";
             for (size_t i = 0; i < top.size(); i++)
                 best += (i ? "," : "") + std::string("{\"score\":") + std::to_string(top[i].score) + ",\"size\":" + std::to_string(top[i].size) +
@@ -303,7 +316,7 @@ namespace {
                         ",\"moves\":" + std::to_string(top[i].games.moves) + "}";
             return "{\"running\":" + std::string(running ? "true" : "false") + ",\"message\":" + quote(message) +
                    ",\"generation\":" + std::to_string(history.empty() ? 0 : history.back()[0]) + ",\"seconds\":" + std::to_string(seconds) +
-                   ",\"seed\":" + std::to_string(State::seed) + ",\"test\":" + quote(test_id < 0 ? "" : test_names[test_id]) + ",\"display\":" + quote(champion_display) + ",\"showcase\":" + std::to_string(showcase_generation) + ",\"rows\":" + rows + "],\"top\":" + best + "]}";
+                   ",\"seed\":" + std::to_string(State::seed) + ",\"test\":" + quote(test_id < 0 ? "" : test_names[test_id]) + ",\"display\":" + quote(champion_display) + ",\"showcase\":" + std::to_string(showcase_generation) + ",\"rows\":" + rows + "],\"top\":" + best + "],\"hall\":" + famers + ",\"behavior\":" + (State::behavior_hall ? "true" : "false") + "}";
         }
         if (path == "/api/showcase") {
             std::lock_guard<std::mutex> hold(lock);

@@ -21,7 +21,7 @@ web.out: web.o runner.o engines.o tests.o evolvers.o $(GPU)
 
 # Objects
 
-tests.o: state.hpp tests/tests.cpp tests/crc8.cpp tests/output.cpp tests/tic_off.cpp tests/tictactoe.cpp tests/tournament_toe.cpp tests/tictactoe_common.hpp tests/hall_of_fame.hpp tests/chess.hpp tests/go.hpp tests/add.cpp
+tests.o: state.hpp tests/tests.cpp tests/crc8.cpp tests/output.cpp tests/tic_off.cpp tests/tictactoe.cpp tests/tournament_toe.cpp tests/tictactoe_common.hpp tests/hall_of_fame.hpp tests/fingerprint.hpp tests/chess.hpp tests/go.hpp tests/add.cpp
 	g++ $(CFLAGS) tests/tests.cpp
 
 evolvers.o: state.hpp evolvers/evolvers.cpp evolvers/standard.hpp evolvers/above_average.cpp evolvers/squarelite.cpp evolvers/top_10_percent.cpp

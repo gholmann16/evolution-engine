@@ -192,6 +192,24 @@ inline void first_turn_x(Search & search, char board[256], char output[256]) {
     search.runtime = run_as_x(State::engine, board, output, State::max_runtime, 'X');
 }
 
+// Every answer the genome gives in the exhaustive search over both sides, which covers every position it can reach
+inline uint64_t toe_fingerprint(const void * code) {
+    Engine * real = State::engine;
+    Hashing h(real, 1);
+    State::engine = &h;
+    alignas(256) char output[256] = {0};
+    alignas(256) char board[256] = "         ";
+    alignas(256) char board2[256] = "         ";
+    Search search;
+    h.load(code);
+    first_turn_x(search, board, output);
+    if (!place(board, output[0], 'X'))
+        exhaustive_play(search, board, output, 8, 'X', 'O');
+    exhaustive_play(search, board2, output, 9, 'O', 'X');
+    State::engine = real;
+    return h.hash;
+}
+
 // Batched play for engines that batch (NetworkGPU): every genome's runs go to the engine together, a game turn or search
 // level at a time. A network answers a board the same way every time, so each (genome, board) runs once per BatchPlay.
 // reward() is skipped, since batching engines don't learn

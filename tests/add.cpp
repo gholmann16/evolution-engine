@@ -20,6 +20,20 @@ class Add : public Test {
     public:
         int output_bytes() const override { return 1; }
 
+        // Its sums of 16 fixed pairs, the same every generation
+        uint64_t fingerprint(const void * code) const override {
+            Hashing h(State::engine, 1);
+            FixedBytes bytes(1);
+            h.load(code);
+            for (int i = 0; i < 16; i++) {
+                alignas(256) char input[256] = {0}, output[256] = {0};
+                input[0] = bytes.next();
+                input[1] = bytes.next();
+                h.run(input, output, State::max_runtime);
+            }
+            return h.hash;
+        }
+
         // The champion's answer to each of the sums this generation was scored on
         Showcase showcase(const void * first, const void * second) const override {
             Showcase show;

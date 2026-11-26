@@ -35,6 +35,8 @@ void help() {
     puts("-o, --output\t\tSets the output file for the span of score data.");
     puts("-m, --max-runtime\tSets the engine run() iteration cap every test scores against (was a separate hardcoded constant per test).");
     puts("-a, --ancestor\tStarts every child and hall of famer from a genome file (the engine's debug() text, like graph.txt) instead of the engine's own ancestor.");
+    puts("-b, --behavior\tA champion only joins the hall of fame if it answers the test differently from every hall of famer (a hash of its outputs on the test's fixed inputs), instead of having different enough wiring.");
+    puts("-w, --workers\tSets the number of scoring threads.");
 }
 
 void list() {
@@ -116,6 +118,9 @@ int main(int argc, char * argv[]) {
                 break;
             case hash("-a"): case hash("--ancestor"):
                 ancestor_file = argv[++i];
+                break;
+            case hash("-b"): case hash("--behavior"):
+                State::behavior_hall = true;
                 break;
             case hash("-w"): case hash("--workers"):
                 sscanf(argv[++i], "%zu", &State::worker_threads);

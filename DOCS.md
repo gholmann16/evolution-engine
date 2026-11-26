@@ -143,6 +143,8 @@ snapshot for the page after every generation. Each generation we:
 | `-x <N>` | `--executions <N>` | Stop after N generations. |
 | `-w <N>` | `--workers <N>` | Scoring threads (`State::worker_threads`, default 8). |
 | `-a <path>` | `--ancestor <path>` | Start every child and hall of famer as a copy of this genome instead of `ancestor_prog()`. The file is the engine's `debug()` text: a Brainfuck program, or a neural engine's `{input, output, weight},` lines. `graph.txt` (the latest champion) and the web UI's "save" link both write one, and the web UI's Ancestor menu offers every file in `ancestors/` that the selected engine's `parse()` accepts. |
+| `-b` | `--behavior` | A champion only joins the hall of fame if it answers the test differently from every hall of famer, rather than having different enough wiring (`Engine::equal()`). See [Hall of fame repeat checks](#hall-of-fame-repeat-checks). The web UI's "behavioral hall check" box does the same. |
+| `-w <n>` | `--workers <n>` | Number of scoring threads. |
 
 Each flag that takes a value expects it as the *next* argv token (not in 
 `--flag=value` form). Unrecognized arguments print a warning and are
@@ -265,6 +267,20 @@ Engines that batch (Network, NetworkGPU) play every child's hall-of-fame games t
 ### `Add`
 
 Evolve a program that computes the 8-bit sum of two random input bytes,across 10 trials per generation. Score is runtime plus a 5× size penalty plus 100 times the summed absolute byte-value error across trials.
+
+## Hall of fame repeat checks
+
+After every generation the champion joins the front of the hall of fame unless the hall already has it, and the oldest member drops off. By default, "already has it" is `Engine::equal()`: for the network engines, sharing 90% of their wiring. That's too coarse for big genomes. Every mutant of the 23,400-synapse chess ancestor counts as equal to it, even though most of them play differently, so the hall never takes in a new champion.
+
+With `-b` (`State::behavior_hall`), a champion is new if its `Test::fingerprint()` differs from every hall member's. A fingerprint hashes every output a genome gives (the bytes the test reads, and whether a run hit the runtime cap) over a pass whose inputs depend only on the genome:
+
+- **Chess and Go:** a game against itself.
+- **Tic-tac-toe tests:** the exhaustive search over both sides, every position it can reach.
+- **Add, Output, Crc8:** a fixed set of inputs, the same every generation.
+
+The hashing is done by `Hashing` in `tests/fingerprint.hpp`, an engine that wraps the real one. The genome's real hall games can't be used, because their inputs depend on whoever is in the hall at the time: the same genome would hash differently in every generation. Each hall slot keeps its fingerprint in `State::hall_info`, along with the generation it joined and its score and record then, so checking a champion costs one fingerprint pass. Tests without a fingerprint fall back to `equal()`.
+
+The web UI lists the hall of fame on the right, newest first. Ancestor copies are collapsed into one row.
 
 ## Output files
 

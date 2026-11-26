@@ -8,6 +8,10 @@ class TicTacToe : public Test {
             return toe_showcase(first, second);
         }
 
+        uint64_t fingerprint(const void * code) const override {
+            return toe_fingerprint(code);
+        }
+
         void score_batch(Program * children, size_t n) const override {
             if (!State::engine->batches())
                 return Test::score_batch(children, n);

@@ -64,6 +64,21 @@ class Crc8 : public Test {
 
         int output_bytes() const override { return 1; }
 
+        // Its checksums of 3 fixed inputs, the same every generation
+        uint64_t fingerprint(const void * code) const override {
+            Hashing h(State::engine, 1);
+            FixedBytes bytes(3);
+            h.load(code);
+            for (int t = 0; t < 3; t++) {
+                alignas(256) char input[256], output[256] = {0};
+                for (int i = 0; i < 255; i++)
+                    input[i] = bytes.next();
+                input[255] = 0;
+                h.run(input, output, State::max_runtime);
+            }
+            return h.hash;
+        }
+
         // The champion's checksum for each of this generation's inputs
         Showcase showcase(const void * first, const void * second) const override {
             Showcase show;

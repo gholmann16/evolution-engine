@@ -1,4 +1,5 @@
 #include <state.hpp>
+#include "fingerprint.hpp"
 #include "crc8.cpp"
 #include "output.cpp"
 #include "tic_off.cpp"

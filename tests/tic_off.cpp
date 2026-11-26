@@ -10,6 +10,10 @@ class Tic_Off : public Test {
             return toe_showcase(first, second);
         }
 
+        uint64_t fingerprint(const void * code) const override {
+            return toe_fingerprint(code);
+        }
+
         void score_into(Program & child) const override {
             child.games = hof_record(child.code);
             child.score = hof_score(child.games, child.code, TOE_MAX_MOVES);

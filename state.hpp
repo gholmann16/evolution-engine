@@ -152,6 +152,10 @@ public:
     // Tests scored by games against the hall of fame. Their scores move whenever the hall does, so the runner keeps the
     // surviving elites' scores current (hall_changed()), and these runs never end as solved or stuck
     virtual bool plays_hall() const { return false; }
+    // Hash of every output a genome gives in a pass of this test whose inputs depend only on the genome (self-play, the
+    // exhaustive tic-tac-toe search, fixed inputs), so two genomes that answer all of them the same way hash the same.
+    // Used for hall-of-fame repeat checks under State::behavior_hall. 0 when the test has no such pass
+    virtual uint64_t fingerprint(const void * code) const { return 0; }
     // The hall of fame is about to swap `removed` out for `added`: bring the n survivors' scores and games up to date,
     // as if they'd been scored against the new hall. Only called for engines that don't learn (their games always end
     // the same way); learning engines' survivors are scored again from scratch instead
@@ -190,6 +194,19 @@ namespace State {
 
     inline void ** hall_of_fame;
     inline size_t total_famers = 100;
+
+    // Alongside each hall_of_fame slot: where it came from, and its fingerprint for behavioral repeat checks
+    struct Famer {
+        size_t generation = 0;   // when it joined as champion; 0 for populate()'s ancestor copies
+        bool ancestor = true;
+        size_t score = 0, size = 0;
+        GameRecord games;        // its record when it joined
+        uint64_t fingerprint = 0;
+    };
+    inline std::vector<Famer> hall_info;
+    // Decide whether a champion is new to the hall of fame by Test::fingerprint() (same answers to the same inputs) rather
+    // than Engine::equal() (similar wiring). Off by default; tests without a fingerprint fall back to equal()
+    inline bool behavior_hall = false;
 
     inline Test * test = nullptr;
     // thread_local: the scoring thread pool (see evolvers/standard.hpp) gives

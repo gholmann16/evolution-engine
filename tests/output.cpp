@@ -35,6 +35,20 @@ class Output : public Test {
     public:
         int output_bytes() const override { return 12; }   // "Hello World" and its terminator
 
+        // What it prints for 4 fixed noise inputs, the same every generation
+        uint64_t fingerprint(const void * code) const override {
+            Hashing h(State::engine, output_bytes());
+            FixedBytes bytes(2);
+            h.load(code);
+            for (int t = 0; t < 4; t++) {
+                alignas(256) char input[256], output[256] = {0};
+                for (int i = 0; i < 256; i++)
+                    input[i] = bytes.next();
+                h.run(input, output, State::max_runtime);
+            }
+            return h.hash;
+        }
+
         // What the champion printed for each of this generation's noise inputs
         Showcase showcase(const void * first, const void * second) const override {
             Showcase show;

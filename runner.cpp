@@ -12,21 +12,37 @@
 
 void * last_code = NULL;
 
+// Test::fingerprint() of a copy, so a learning engine (Lamarckian) can't write back into the real genome
+static uint64_t fingerprint_of(const void * code) {
+    std::string copy = *static_cast<const std::string *>(code);
+    return State::test->fingerprint(&copy);
+}
+
 void populate(const void * ancestor) {
     auto make = [&]() -> void * {
         return ancestor ? new std::string(*static_cast<const std::string *>(ancestor)) : State::engine->ancestor_prog();
     };
     for (size_t famer = 0; famer < State::total_famers; famer++)
         State::hall_of_fame[famer] = make();
+    // Every slot starts as the same ancestor, so one fingerprint covers them all
+    State::Famer start;
+    if (State::total_famers) {
+        start.size = State::engine->size(State::hall_of_fame[0]);
+        start.fingerprint = State::behavior_hall ? fingerprint_of(State::hall_of_fame[0]) : 0;
+    }
+    State::hall_info.assign(State::total_famers, start);
     for (size_t child = 0; child < State::total_creatures; child++)
         State::children[child].code = make();
 }
 
 // Returns false = end program
 bool cli_interpret() {
+    // A repeat is a champion the hall already has: same answers to the test's fixed inputs under behavior_hall,
+    // similar wiring (Engine::equal()) otherwise or when the test has no fingerprint
+    uint64_t print = State::behavior_hall ? fingerprint_of(State::children[0].code) : 0;
     bool repeat = false;
     for (size_t i = 0; i < State::total_famers; i++) {
-        if (State::engine->equal(State::children[0].code, State::hall_of_fame[i])) {
+        if (print ? State::hall_info[i].fingerprint == print : State::engine->equal(State::children[0].code, State::hall_of_fame[i])) {
             repeat = true;
             break;
         }
@@ -38,6 +54,14 @@ bool cli_interpret() {
     else if (State::total_famers) {
         int last = State::total_famers - 1;
         void * save = State::hall_of_fame[last];
+        // What it won with, before hall_changed() re-scores it against a hall that includes itself
+        State::Famer joined;
+        joined.generation = State::runs;
+        joined.ancestor = false;
+        joined.score = State::children[0].score;
+        joined.size = State::engine->size(State::children[0].code);
+        joined.games = State::children[0].games;
+        joined.fingerprint = print;
         State::repetitions = 0;   // before survivors(): Above_Average keeps more of them the fewer repetitions there are
         // The survivors' scores were against the old hall: swap the oldest famer's games for the new champion's.
         // Before copy_into(), which overwrites the famer being dropped
@@ -47,6 +71,8 @@ bool cli_interpret() {
         std::memmove(State::hall_of_fame + 1, State::hall_of_fame, last * sizeof(void *));
         State::hall_of_fame[0] = save;
         State::engine->copy_into(State::children[0].code, State::hall_of_fame[0]);
+        State::hall_info.pop_back();
+        State::hall_info.insert(State::hall_info.begin(), joined);
         // A learning genome's games depend on every game before them, so they can't be swapped one famer at a time
         if (hall && State::engine->learns())
             parallel_score(0, keep);
